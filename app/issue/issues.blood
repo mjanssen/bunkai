@@ -92,6 +92,8 @@ pub struct Comment {
     pub topic: u64 = 0
     /// A comment of the review being written: its place there, plus one.
     pub draft: u64 = 0
+    /// GitHub's name for it, only when you may change it.
+    pub id: str = ""
 }
 
 @derive(std.Json, std.Eq)
@@ -102,6 +104,8 @@ pub struct Thread {
     pub loaded: bool = false
     pub comments: Vec<Comment> = []
     pub detail: Detail = Detail {}
+    /// Whether you may change `body`.
+    pub editable: bool = false
 }
 
 @derive(std.Json, std.Eq)
@@ -118,16 +122,16 @@ struct Found { issue: Issue, body: str }
 struct Page { me: str, total: u64, next: str, newest: str, oldest: str = "", found: Vec<Found> }
 
 @derive(std.Json)
-struct Talk { issue: Issue, body: str, next: str, comments: Vec<Comment>, reviews: Vec<Comment> = [], detail: Detail = Detail {} }
+struct Talk { issue: Issue, body: str, next: str, comments: Vec<Comment>, reviews: Vec<Comment> = [], detail: Detail = Detail {}, editable: bool = false }
 
 const PULL_FIELDS: str = "isDraft headRefName baseRefName isCrossRepository reviewDecision statusCheckRollup{state} reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Team{name}}}}"
 // shortcut: 100 checks, reviews and discussions per pull request, page through them when that is too few
-const DETAIL_FIELDS: str = "mergeable additions deletions changedFiles rollup:statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}} reviews(first:100){nodes{author{login avatarUrl(size:64)} state body submittedAt}} reviewThreads(first:100){nodes{path line diffSide isResolved isOutdated comments(first:50){nodes{author{login avatarUrl(size:64)} body createdAt}}}}"
+const DETAIL_FIELDS: str = "mergeable additions deletions changedFiles rollup:statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}} reviews(first:100){nodes{author{login avatarUrl(size:64)} state id viewerCanUpdate body submittedAt}} reviewThreads(first:100){nodes{path line diffSide isResolved isOutdated comments(first:50){nodes{author{login avatarUrl(size:64)} id viewerCanUpdate body createdAt}}}}"
 const FIELDS: str = "number title body state createdAt updatedAt author{login avatarUrl(size:64)} labels(first:20){nodes{name color}} assignees(first:20){nodes{login}}"
 /// Shapes GitHub's answer like the structs above.
-const SHAPE: str = "def one: {issue:({n:.number,title,author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),closed:(.state!=\"OPEN\"),created:(.createdAt|fromdate),updated:(.updatedAt|fromdate),comments:.comments.totalCount,labels:[.labels.nodes[]|{name,color}],people:[.assignees.nodes[].login],gen:0} + (if .headRefName then {pull:{draft:.isDraft,merged:(.state==\"MERGED\"),head:.headRefName,base:.baseRefName,fork:.isCrossRepository,review:(.reviewDecision//\"\"),checks:(.statusCheckRollup.state//\"\"),asked:[.reviewRequests.nodes[].requestedReviewer|select(.)|(.login//.name//empty)]}} else {} end)),body};"
+const SHAPE: str = "def own: if .viewerCanUpdate then .id else \"\" end; def one: {issue:({n:.number,title,author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),closed:(.state!=\"OPEN\"),created:(.createdAt|fromdate),updated:(.updatedAt|fromdate),comments:.comments.totalCount,labels:[.labels.nodes[]|{name,color}],people:[.assignees.nodes[].login],gen:0} + (if .headRefName then {pull:{draft:.isDraft,merged:(.state==\"MERGED\"),head:.headRefName,base:.baseRefName,fork:.isCrossRepository,review:(.reviewDecision//\"\"),checks:(.statusCheckRollup.state//\"\"),asked:[.reviewRequests.nodes[].requestedReviewer|select(.)|(.login//.name//empty)]}} else {} end)),body};"
 /// Reviews without a text of their own only hold comments on code, which come from the discussions.
-const DETAIL_SHAPE: str = "{detail:{conflicts:(.mergeable==\"CONFLICTING\"),added:.additions,deleted:.deletions,files:.changedFiles,checks:[.rollup.contexts.nodes[]?|{name:(.name//.context//\"\"),url:(.detailsUrl//.targetUrl//\"\"),state:((if .status and .status!=\"COMPLETED\" then \"PENDING\" else (.conclusion//.state//\"\") end) as $$s|if ([\"SUCCESS\",\"NEUTRAL\",\"SKIPPED\"]|index($$s)) then \"ok\" elif ([\"PENDING\",\"EXPECTED\",\"\"]|index($$s)) then \"wait\" else \"bad\" end)}]},reviews:([.reviews.nodes[]|select(.submittedAt and (.body!=\"\" or .state==\"APPROVED\" or .state==\"CHANGES_REQUESTED\"))|{author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),created:(.submittedAt|fromdate),body,what:(if .state==\"APPROVED\" then \"approved\" elif .state==\"CHANGES_REQUESTED\" then \"requested changes\" else \"reviewed\" end)}] + [.reviewThreads.nodes|to_entries[]|.key as $$i|.value as $$t|$$t.comments.nodes[]|{author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),created:(.createdAt|fromdate),body,path:$$t.path,line:($$t.line//0),left:($$t.diffSide==\"LEFT\"),resolved:$$t.isResolved,outdated:$$t.isOutdated,topic:($$i+1),start:($$t.comments.nodes[0].createdAt|fromdate),what:(\"on \" + $$t.path + (if $$t.line then \":\" + ($$t.line|tostring) else \"\" end) + (if $$t.isResolved then \", resolved\" else \"\" end))}])}"
+const DETAIL_SHAPE: str = "{detail:{conflicts:(.mergeable==\"CONFLICTING\"),added:.additions,deleted:.deletions,files:.changedFiles,checks:[.rollup.contexts.nodes[]?|{name:(.name//.context//\"\"),url:(.detailsUrl//.targetUrl//\"\"),state:((if .status and .status!=\"COMPLETED\" then \"PENDING\" else (.conclusion//.state//\"\") end) as $$s|if ([\"SUCCESS\",\"NEUTRAL\",\"SKIPPED\"]|index($$s)) then \"ok\" elif ([\"PENDING\",\"EXPECTED\",\"\"]|index($$s)) then \"wait\" else \"bad\" end)}]},reviews:([.reviews.nodes[]|select(.submittedAt and (.body!=\"\" or .state==\"APPROVED\" or .state==\"CHANGES_REQUESTED\"))|{author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),created:(.submittedAt|fromdate),id:own,body,what:(if .state==\"APPROVED\" then \"approved\" elif .state==\"CHANGES_REQUESTED\" then \"requested changes\" else \"reviewed\" end)}] + [.reviewThreads.nodes|to_entries[]|.key as $$i|.value as $$t|$$t.comments.nodes[]|{author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),created:(.createdAt|fromdate),id:own,body,path:$$t.path,line:($$t.line//0),left:($$t.diffSide==\"LEFT\"),resolved:$$t.isResolved,outdated:$$t.isOutdated,topic:($$i+1),start:($$t.comments.nodes[0].createdAt|fromdate),what:(\"on \" + $$t.path + (if $$t.line then \":\" + ($$t.line|tostring) else \"\" end) + (if $$t.isResolved then \", resolved\" else \"\" end))}])}"
 
 pub fn cache_dir(repo: str) -> str needs { std.sys.Env } {
     std.path.join(std.sys.Env.var("HOME") ?? "", "Library/Caches/bunkai/${repo.replace("/", "__")}")
@@ -269,16 +273,17 @@ priv fn fetch_thread(gh: str, dir: str, repo: str, pulls: bool, n: u64) -> Resul
     let more = if pulls { "$PULL_FIELDS $DETAIL_FIELDS" } else { "" }
     let extra = if pulls { "+ $DETAIL_SHAPE" } else { "" }
     loop {
-        let query = "query($$owner:String!,$$name:String!,$$n:Int!,$$after:String){repository(owner:$$owner,name:$$name){one:$kind(number:$$n){$FIELDS $more comments(first:100,after:$$after){totalCount pageInfo{hasNextPage endCursor} nodes{author{login avatarUrl(size:64)} createdAt body}}}}}"
+        let query = "query($$owner:String!,$$name:String!,$$n:Int!,$$after:String){repository(owner:$$owner,name:$$name){one:$kind(number:$$n){viewerCanUpdate $FIELDS $more comments(first:100,after:$$after){totalCount pageInfo{hasNextPage endCursor} nodes{author{login avatarUrl(size:64)} id viewerCanUpdate createdAt body}}}}}"
         let vars: Vec<str> = ["n=$n"]
         if !after.is_empty() { vars.push("after=$after") }
-        let text = match graphql(gh, repo, query, vars, ".data.repository.one|one + (.comments|{next:(if .pageInfo.hasNextPage then .pageInfo.endCursor else \"\" end),comments:[.nodes[]|{author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),created:(.createdAt|fromdate),body}]}) $extra") {
+        let text = match graphql(gh, repo, query, vars, ".data.repository.one|one + (.comments|{next:(if .pageInfo.hasNextPage then .pageInfo.endCursor else \"\" end),comments:[.nodes[]|{author:(.author.login//\"ghost\"),face:(.author.avatarUrl//\"\"),created:(.createdAt|fromdate),id:own,body}]}) + {editable:.viewerCanUpdate} $extra") {
             .Ok(x) => x.clone()
             .Err(e) => return .Err(e.clone())
         }
         let page = std.json.decode<Talk>(text) catch { std.json.Bad { .. } => return .Err("GitHub's answer could not be read") }
         t.body = page.body.clone()
         t.detail = page.detail.clone()
+        t.editable = page.editable
         if after.is_empty() { t.comments = page.reviews.clone() }
         for c in page.comments { t.comments.push(c.clone()) }
         if !page.next.is_empty() { after = page.next.clone(); continue }
@@ -311,7 +316,7 @@ pub fn plain(job: str) -> str { if job.starts_with("pr-") { job[3..job.len()].cl
 /// Jobs that talk to GitHub about issues, as `job repo [number [value]]`; with `pr-` in front of
 /// the job they are about pull requests.
 pub fn is_web(job: str) -> bool {
-    let all: Vec<str> = ["issues", "thread", "diff", "commit", "tree", "blob", "look", "note", "review", "choices", "comment", "close", "reopen", "label", "unlabel", "assign", "unassign"]
+    let all: Vec<str> = ["issues", "thread", "diff", "commit", "tree", "blob", "look", "note", "review", "choices", "comment", "edit", "close", "reopen", "label", "unlabel", "assign", "unassign"]
     all.contains(plain(job))
 }
 
@@ -327,6 +332,15 @@ priv fn change(gh: str, pulls: bool, job: str, repo: str, n: str, value: str) ->
         [kind, "edit", n.clone(), "--repo=$repo", "$option=${quoted(value)}"]
     }
     run_gh(gh, args)
+}
+
+/// Replaces the text of a description, or of the comment `a` names by its type and id on GitHub.
+priv fn edit(gh: str, pulls: bool, a: Vec<str>) -> Result<str, str> needs { std.sys.Process } {
+    if a[3].is_empty() { return run_gh(gh, [if pulls { "pr" } else { "issue" }, "edit", a[2].clone(), "--repo=${a[1]}", "--body=${a[5]}"]) }
+    let (host, _, _) = parts(a[1])
+    let field = if a[3] == "PullRequestReview" { "pullRequestReviewId" } else if a[3] == "PullRequestReviewComment" { "pullRequestReviewCommentId" } else { "id" }
+    let query = "mutation($$id:ID!,$$body:String!){update${a[3]}(input:{$field:$$id,body:$$body}){clientMutationId}}"
+    run_gh(gh, ["api", "graphql", "--hostname", host, "-f", "query=$query", "-f", "id=${a[4]}", "-f", "body=${a[5]}"])
 }
 
 pub fn web(gh: str, cache: str, args: Vec<str>, now: u64) -> WebReport needs { std.sys.Process, std.sys.Fs } {
@@ -354,10 +368,11 @@ pub fn web(gh: str, cache: str, args: Vec<str>, now: u64) -> WebReport needs { s
         if fetch_thread(gh, dir, a[1], pulls, n) is .Err(e) { fail = e.clone() }
     } else {
         if a[0] == "note" { r.key = std.text.join(args[0..std.num.min<u64>(args.len(), 9)].to_vec(), "\0") }
-        match if a[0] == "note" { post_note(gh, a) } else if a[0] == "review" { post_review(gh, a) } else { change(gh, pulls, a[0], a[1], a[2], a[3]) } {
+        if a[0] == "edit" { r.key = std.text.join(args[0..std.num.min<u64>(args.len(), 5)].to_vec(), "\0") }
+        match if a[0] == "note" { post_note(gh, a) } else if a[0] == "edit" { edit(gh, pulls, a) } else if a[0] == "review" { post_review(gh, a) } else { change(gh, pulls, a[0], a[1], a[2], a[3]) } {
             .Err(e) => fail = e.clone()
             .Ok(_) => {
-                r.note = if a[0] == "comment" { "Commented on #$n" } else if a[0] == "note" { "Commented on ${a[4]}" } else if a[0] == "review" { "${if a[3] == "APPROVE" { "Approved" } else if a[3] == "REQUEST_CHANGES" { "Requested changes on" } else { "Reviewed" }} #$n" } else if a[0] == "close" { "Closed #$n" } else if a[0] == "reopen" { "Reopened #$n" } else { "" }
+                r.note = if a[0] == "comment" { "Commented on #$n" } else if a[0] == "edit" { "Saved your edit on #$n" } else if a[0] == "note" { "Commented on ${a[4]}" } else if a[0] == "review" { "${if a[3] == "APPROVE" { "Approved" } else if a[3] == "REQUEST_CHANGES" { "Requested changes on" } else { "Reviewed" }} #$n" } else if a[0] == "close" { "Closed #$n" } else if a[0] == "reopen" { "Reopened #$n" } else { "" }
                 // The change is made; if reading it back fails, the next sync brings it.
                 if fetch_thread(gh, dir, a[1], pulls, n) is .Ok(issue) {
                     let x = read_index(dir)

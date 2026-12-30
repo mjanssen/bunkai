@@ -30,7 +30,10 @@ def write(path, text):
 
 def commit(folder, title, at, files):
     for name, text in files.items():
-        write(f'{folder}/{name}', text)
+        if text is None:
+            os.remove(f'{folder}/{name}')
+        else:
+            write(f'{folder}/{name}', text)
     git(folder, 'add', '-A')
     git(folder, 'commit', '-qm', title, at=at)
 
@@ -95,6 +98,17 @@ cut(VIEW, '            if s.selected() is .Some(t) && t.remote_only > 0', '     
     '            action(mut v, "rebase", "arrow.triangle.branch", "Rebase onto main", "r", .Act { ch: \'r\' })\n')
 main[TESTS] = main[TESTS][:main[TESTS].index('test "P asks before')].rstrip() + '\n'
 
+# The pull request also changes files elsewhere: a deep folder, the same name twice, one new and one deleted.
+CHECKS, GUIDES = '.github/workflows/check.yml', 'docs/guides/worktrees'
+main[CHECKS] = 'name: check\non: pull_request\njobs:\n  check:\n    runs-on: macos-15\n    steps:\n      - uses: actions/checkout@v5\n      - run: blood check\n'
+main[f'{GUIDES}/README.md'] = '# Worktrees\n\n- [Add one](add.md)\n- [Rebase one](rebase.md)\n'
+main[f'{GUIDES}/push-by-hand.md'] = '# Push a rebased branch\n\nBunkai cannot do this yet. Run `git push --force-with-lease` in the worktree.\n'
+elsewhere = {
+    CHECKS: main[CHECKS] + '      - run: blood test\n',
+    f'{GUIDES}/README.md': main[f'{GUIDES}/README.md'] + '- [Push one after a rebase](after-a-rebase/README.md)\n',
+    f'{GUIDES}/push-by-hand.md': None,
+    f'{GUIDES}/after-a-rebase/README.md': '# Push after a rebase\n\nPress `P` to replace the pushed copy of the branch.\n\nBunkai refuses when someone else pushed to it since.\n'}
+
 # Two lines that differ in an old commit, in main and in a branch make that branch conflict.
 LINES = {SETTINGS: '/// Changes the config; false when that fails.', STATE: '/// What the bottom bar says while a job runs.'}
 reworded = lambda text: {f: main[f].replace(line, text) for f, line in LINES.items()}
@@ -107,7 +121,7 @@ titles = ['Scan every worktree in one batch', 'Predict rebase conflicts with mer
 bunkai = project('bunkai', 30, titles, {0: {**main, **reworded('/// To do.')}, 13: main})
 force_push = worktree(bunkai, 'feat/force-push', 0, 0, [
     ('Push a rebased branch with a lease', {GIT: after[GIT]}),
-    ('Ask before replacing commits on origin', {STATE: after[STATE], VIEW: after[VIEW]}),
+    ('Ask before replacing commits on origin', {STATE: after[STATE], VIEW: after[VIEW], **elsewhere}),
     ("Test that someone else's commits survive", {TESTS: after[TESTS]})])
 worktree(bunkai, 'feat/review-drafts', 4, 1, [
     ('Store review comments per pull request', {'docs/a.md': 'a'}), ('Submit all comments with one verdict', {'docs/b.md': 'b'}),
@@ -226,7 +240,8 @@ files = []
 for line in git(force_push, 'diff', '--numstat', 'main', 'HEAD').splitlines():
     added, deleted, path = line.split('\t')
     patch = git(force_push, 'diff', 'main', 'HEAD', '--', path)
-    files.append(dict(path=path, status='modified', added=int(added), deleted=int(deleted), patch=patch[patch.index('@@'):].rstrip('\n')))
+    status = {'A': 'added', 'D': 'removed', 'M': 'modified'}[git(force_push, 'diff', '--name-status', 'main', 'HEAD', '--', path)[0]]
+    files.append(dict(path=path, status=status, added=int(added), deleted=int(deleted), patch=patch[patch.index('@@'):].rstrip('\n')))
 answer('files', *files)
 answer('commits', *[dict(zip(('sha', 'title'), l.split('\t'))) for l in git(force_push, 'log', '--reverse', '--format=%H%x09%s', 'main..HEAD').splitlines()])
 line = after[GIT][:after[GIT].index('"--force-if-includes"')].count('\n') + 1

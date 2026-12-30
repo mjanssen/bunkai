@@ -27,7 +27,7 @@ The script copies the source, including changes you have not committed, to a tem
 | `gh` | The stand-in for GitHub's `gh` |
 | `demo_app.py` | The small changes to the copy, so that a script can press its keys |
 
-For another picture, add its keys and a `shot name` line to `make.sh`, and raise the `4` in the check at the end. Only pull request 62 can be opened. To open another one or an issue, add an answer for it at the end of `sample.py`.
+For another picture, add its keys and a `shot name` line to `make.sh`, and raise the `4` in the check at the end. Only pull request 62 can be opened. Its files are in several folders, with one new, one deleted and two of the same name, so that the list of changes shows how it handles those. To open another one or an issue, add an answer for it at the end of `sample.py`.
 
 Use made-up people, and check that nobody on GitHub has their names.
 

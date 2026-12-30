@@ -20,7 +20,7 @@ pub enum Do { Nothing, Job(Vec<str>), Open(str), Browse(str), Visit(str), Copy(s
 
 /// What the pull request dialog says, and the `pr` job that its title and description complete.
 /// `kind` is `note` for a comment that can wait for the review, `review` for that, and `own` for one
-/// of your own pull request; `text` is there already.
+/// of your own pull request, `edit` for a text that is on GitHub; `text` is there already.
 pub struct PrAsk { pub job: Vec<str>, pub title: str, pub head: str, pub info: str, pub kind: str = "", pub text: str = "" }
 
 @derive(std.Eq)
@@ -64,6 +64,8 @@ pub enum Msg {
     WheelHits { dy: f32 }
     /// Opens comment `at` of the review.
     Draft { at: u64 }
+    /// Edits post `at` of the open issue.
+    EditPost { at: u64 }
     /// Opens the pull request that was just made.
     Made
     /// Opens or closes a resolved discussion.
@@ -84,7 +86,7 @@ pub enum Msg {
 
 /// Sidebar views: label, the filter each one stands for, SF Symbol. Keys `1` to `4`.
 pub const VIEWS: [(str, str, str); 4] = [
-    ("Worktrees", "", "square.stack.3d.up.fill"), ("Easy rebase", "easy rebase", "arrow.up.circle"),
+    ("All", "", "square.stack.3d.up.fill"), ("Easy rebase", "easy rebase", "arrow.up.circle"),
     ("Conflicts", "conflicts", "exclamationmark.triangle"), ("Stale", "stale", "clock"),
 ]
 
@@ -165,7 +167,7 @@ pub fn Tree.verdict(t: Tree) -> str {
     if t.missing { return "missing" }
     if !t.error.is_empty() { return "error" }
     if t.base.is_empty() { return "no main" }
-    if t.behind == 0 { return "current" }
+    if t.behind == 0 { return "up to date" }
     if t.conflicts.is_empty() { "easy rebase" } else { "conflicts" }
 }
 

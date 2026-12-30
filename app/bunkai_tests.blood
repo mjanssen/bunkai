@@ -107,6 +107,7 @@ priv fn test_on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
         .Tab { at } => s.show_tab(at)
         .Made => s.open_made()
         .Draft { at } => { if s.edit_note(at) is .AskPr(p) { s.note = p.head.clone() } }
+        .EditPost { at } => { if s.edit_post(at) is .AskPr(p) { s.note = p.head.clone() } }
         .Unfold { topic } => s.diff.unfold(topic)
         .Point { x, y, go, drag } => { s.point(x, y, go, drag) }
         .Release => { s.diff.drag = false }
@@ -168,7 +169,7 @@ test "real git: verdicts, rebase, rollback, add and remove" {
         let ts = scan(c)?
         assert ts.len() == 4
         for t in ts {
-            if t.branch == "main" { assert t.verdict() == "current" && t.stale == "" }
+            if t.branch == "main" { assert t.verdict() == "up to date" && t.stale == "" }
             if t.branch == "clash" { assert t.verdict() == "conflicts" && t.conflicts[0] == "f" }
             if t.branch == "easy" { assert t.verdict() == "easy rebase" && t.ahead == 1 && t.behind == 1 }
             if t.branch == "gone" { assert t.missing && t.stale == "folder is gone" }
@@ -311,8 +312,8 @@ test "the whole row, the search box and the buttons are clickable" {
     let shell = ui.FakeShell {}
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
     // Third line of the list (heading, one, two), far from its text.
-    let y = TITLE_H + 1.0 + GAP + SEARCH_H + GAP + 2.5 * ROW_H
-    for at in [(SIDE_W + 300.0, y), (SIDE_W + 300.0, TITLE_H + 1.0 + GAP + 18.0)] {
+    let y = GAP + SEARCH_H + GAP + 2.5 * ROW_H
+    for at in [(SIDE_W + 300.0, y), (SIDE_W + 300.0, GAP + 18.0)] {
         w.input_with(mut s, .Down { x: at.0, y: at.1 }, draw, test_on)
         w.input_with(mut s, .Up { x: at.0, y: at.1 }, draw, test_on)
         let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)

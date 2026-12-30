@@ -53,6 +53,12 @@ pub const FILES_W: f32 = 280.0
 const FILE_H: f32 = 42.0
 const CODE_H: f32 = 19.0
 const HUNK_H: f32 = 30.0
+/// The line that ends a discussion: the foot of its card, and the space below that. Known by its
+/// height, which no line of text has.
+const CARD_FOOT: f32 = 6.0
+const CARD_END: f32 = 16.0
+/// The space above a card.
+const CARD_TOP: f32 = 8.0
 const COMMIT_H: f32 = 28.0
 const ENTRY_H: f32 = 26.0
 
@@ -577,12 +583,12 @@ pub fn Changes.gutter(d: Changes, code_w: f32) -> f32 { (d.digits * 2 + 5).to_f3
 
 /// Breaks the lines again when the room for them changed.
 pub fn Changes.resize(mut d: Changes, w: f32, h: f32, code_w: f32) {
-    let height = h - TITLE_H - FOOT_H - 3.0 * GAP - 40.0
+    let height = h - FOOT_H - 3.0 * GAP - 40.0
     let cols = (std.num.max<f32>(w - FILES_W - 2.0 * GAP - d.gutter(code_w) - 12.0, 200.0) / code_w).to_u64()
     if cols == d.cols && height == d.height && !d.stale { d.settle(); return }
     d.stale = false
     if height != d.height {
-        d.side_h = h - TITLE_H - 2.0 * GAP - 32.0 - TABS_H - 24.0
+        d.side_h = h - TITLE_H - GAP - 32.0 - TABS_H - 24.0
         d.relist()
         let at = if d.tree { d.at } else { d.file }
         reveal(mut d.names, at)
@@ -652,12 +658,12 @@ fn Changes.add_notes(mut d: Changes, width: f32) {
             let c = d.talk[i].clone()
             if c.topic != t { continue }
             if first { if d.line_of(c) is .Some(at) { spot = at + 1 } }
-            d.notes.push(Line { h: 36.0, post: i + 1 })
+            d.notes.push(Line { h: if first { 36.0 + CARD_TOP } else { 36.0 }, post: i + 1 })
             if c.resolved && !d.open.contains(t) { break }
             d.notes.append_move(layout(c.body, width))
             first = false
         }
-        d.notes.push(Line { h: 10.0 })
+        d.notes.push(Line { h: CARD_END })
         spots.push((spot, from, d.notes.len()))
     }
     let out: Vec<Row> = []

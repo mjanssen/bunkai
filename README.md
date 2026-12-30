@@ -8,7 +8,7 @@ Bunkai is a macOS menu bar app that shows all your git worktrees in one place, t
 
 **Worktrees.** See which branches are behind main, which would conflict in a rebase and which look abandoned. Open one in your terminal, or add, rebase, push and remove them. Bunkai asks before it rebases, force-pushes or removes anything, and a rebase that hits conflicts is rolled back.
 
-**Issues.** Search, read, comment, label, assign and close. You can also start a worktree straight from an issue.
+**Issues.** Search, read, comment, edit, label, assign and close. You can also start a worktree straight from an issue.
 
 ![The open issues of a project](screenshots/issues.png)
 
@@ -45,7 +45,7 @@ BLOOD_TOOLCHAIN=0.0.25 ./make-app.sh install
 
 ## Keys
 
-Bunkai works with the mouse, but it is made for the keyboard. The bottom of the window shows the keys for where you are. These are the ones to start with:
+Bunkai works with the mouse, but it is made for the keyboard. Actions show their key on the right, and the bottom of the window shows the keys to move around. These are the ones to start with:
 
 | Key | What it does |
 | --- | --- |
@@ -58,6 +58,8 @@ Bunkai works with the mouse, but it is made for the keyboard. The bottom of the 
 | `r` | Rebase onto main, or review a pull request |
 | `p` | Create a pull request |
 | `dd` | Remove a worktree (its branch is kept) |
+| `J` / `K` | Next / previous comment, while reading an issue or pull request |
+| `e` | Edit the description or the comment you are at |
 | `d` | View a pull request's changes |
 | `q` | Hide Bunkai |
 

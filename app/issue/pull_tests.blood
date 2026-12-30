@@ -129,3 +129,106 @@ test "issues stored before there were PRs still load, and an opened PR draws" {
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
     assert s.iss.lines.any({ l => l.bullet == "✗" && l.spans[0].url == "https://c.i" })
 }
+
+test "PRs: J and K go through the posts, and e edits the one you are at" {
+    let s = on_pulls()
+    s.read(4)
+    let long = std.text.join(["line" for _ in 0..60], "\n")
+    let said: Vec<Comment> = [
+        Comment { author: "me", body: long, id: "IC" }, Comment { author: "bob", body: "ok", what: "approved", id: "PRR" },
+        Comment { author: "bob", body: "why", what: "on f:1", topic: 1, id: "PRRC" }, Comment { author: "bob", body: "theirs" },
+    ]
+    s.iss.set_thread(Thread { n: 4, loaded: true, editable: true, comments: said.clone() })
+    // Also without a description, which is what there is to add.
+    assert s.press('e') is .AskPr(p) && p.kind == "edit" && p.text.is_empty() && p.head == "Edit ann's description on o/a #4"
+    assert s.press('e') is .AskPr(p) && std.text.join(p.job, "|") == "pr-edit|github.com/o/a|4||" && is_web(p.job[0])
+    let _ = s.press('K')
+    assert s.iss.post == 0
+    for (kind, id) in [("IssueComment", "IC"), ("PullRequestReview", "PRR"), ("PullRequestReviewComment", "PRRC")] {
+        let _ = s.press('J')
+        assert s.press('e') is .AskPr(p) && p.job[3] == kind && p.job[4] == id
+    }
+    let _ = s.press('J')
+    let _ = s.press('J')
+    assert s.iss.post == 4 && s.press('e') is .Nothing && s.note.contains("not let you")
+    let _ = s.press('g')
+    let _ = s.press('g')
+    assert s.iss.post == 0 && s.iss.page.offset() == 0
+    let _ = s.press('J')
+    assert s.iss.page.offset() == s.iss.post_top(1) && s.press('e') is .AskPr(p) && p.text == said[0].body && p.head.starts_with("Edit your comment")
+    // Scrolling on takes the choice along, but only once its post is out of sight.
+    let _ = s.press('j')
+    assert s.iss.post == 1
+    s.wheel(-1.0e7)
+    s.wheel(1.0e7)
+    assert s.iss.post == 1
+    let _ = s.press('G')
+    assert s.iss.post == 4
+    s.wheel(-1.0e7)
+    assert s.iss.post == 1
+
+    // The text here may be older than GitHub's while either of these goes on.
+    s.iss.reading = true
+    assert s.press('e') is .Nothing && s.note.contains("Still fetching")
+    s.iss.reading = false
+    s.send(["pr-edit", "github.com/o/a", "4", "", "", "new"])
+    assert s.press('e') is .Nothing && s.note.contains("Still saving")
+    s.iss.queue = []
+    s.iss.set_thread(Thread { n: 4 })
+    assert s.iss.post == 0
+    s.iss.set_thread(Thread { n: 3 })
+    assert s.press('e') is .Nothing
+}
+
+test "an edit goes to the right place on GitHub, with its text as it is" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bunkai")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = sh(tmp.path(), "pwd -P")?
+        std.sys.Fs.write("$dir/gh", std.bytes.of_str("#!/bin/sh\nd=$$(dirname \"$$0\")\nprintf '%s|' \"$$@\" >>\"$$d/calls\"; echo >>\"$$d/calls\"\ncase \"$$*\" in *body=boom*) echo 'no rights' >&2; exit 1;; esac\n"))?
+        let _ = sh(dir, "chmod +x gh")?
+        let r = web("$dir/gh", "$dir/c", ["pr-edit", "github.com/o/r", "2", "", "", "@me\n-x"], 100)
+        assert !r.failed && r.note == "Saved your edit on #2" && r.key == "pr-edit\0github.com/o/r\02\0\0"
+        let _ = web("$dir/gh", "$dir/c", ["edit", "github.com/o/r", "2", "", "", ""], 100)
+        let _ = web("$dir/gh", "$dir/c", ["edit", "ghe.x/o/r", "2", "IssueComment", "IC", "@me"], 100)
+        let _ = web("$dir/gh", "$dir/c", ["pr-edit", "github.com/o/r", "2", "PullRequestReview", "PRR", "a"], 100)
+        assert web("$dir/gh", "$dir/c", ["pr-edit", "github.com/o/r", "2", "PullRequestReviewComment", "PRRC", "boom"], 100).note == "GitHub: no rights"
+        let calls = sh(dir, "cat calls")?
+        assert calls.contains("pr|edit|2|--repo=github.com/o/r|--body=@me\n-x|") && calls.contains("issue|edit|2|--repo=github.com/o/r|--body=|")
+        assert calls.contains("--hostname|ghe.x|-f|query=mutation($$id:ID!,$$body:String!){updateIssueComment(input:{id:$$id,body:$$body}){clientMutationId}}|-f|id=IC|-f|body=@me|")
+        assert calls.contains("updatePullRequestReview(input:{pullRequestReviewId:$$id,") && calls.contains("updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$$id,")
+    }
+}
+
+test "a click on Edit edits that comment" {
+    let s = on_pulls()
+    let w = ui.Scene.open<Msg>(512, 1160.0, 700.0)
+    let shell = ui.FakeShell {}
+    s.read(4)
+    s.iss.set_thread(Thread { n: 4, loaded: true, comments: [Comment { author: "me", body: "hi", id: "IC" }] })
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let y = GAP + SEARCH_H + GAP + 58.0 + POST_H + 34.0 + POST_H / 2.0
+    let x = 1160.0 - DETAIL_W - GAP - 40.0
+    w.input_with(mut s, .Down { x, y }, draw, test_on)
+    w.input_with(mut s, .Up { x, y }, draw, test_on)
+    assert s.iss.post == 1 && s.note.starts_with("Edit your comment")
+}
+
+test "every input takes what you type right after it opens" {
+    let cmd = ui.Mods { cmd: true }
+    let opened: Vec<(u64, ui.Input)> = [
+        (2, .Key { key: .Char { ch: 't' } }), (2, .Key { key: .Char { ch: 'a' } }), (2, .Key { key: .Char { ch: '/' } }),
+        (2, .Key { key: .Char { ch: 'l' }, mods: cmd }), (0, .Key { key: .Char { ch: '/' } }), (0, .Key { key: .Char { ch: 'a' } }),
+    ]
+    for (tab, key) in opened {
+        let s = on_pulls()
+        s.show_tab(tab)
+        let w = ui.Scene.open<Msg>(512, 1160.0, 700.0)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
+        w.input_with(mut s, key.clone(), draw, test_on)
+        let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
+        w.input_with(mut s, .Commit { text: "zq" }, draw, test_on)
+        assert "${s.iss.want}${s.iss.filter}${s.filter}${s.branch}" == "zq"
+    }
+}

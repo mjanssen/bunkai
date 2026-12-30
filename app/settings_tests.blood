@@ -96,7 +96,7 @@ test "a click on Remove takes out that folder, one beside it does not" {
     let shell = ui.FakeShell {}
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
     // The second folder: line 6 with the headings, 18 pt text and a gap above them.
-    let y = TITLE_H + 1.0 + GAP + 20.0 + 30.0 + 6.5 * SET_H
+    let y = GAP + 20.0 + 30.0 + 6.5 * SET_H
     for x in [SIDE_W + GAP + 200.0, SIDE_W + GAP + 20.0 + 490.0] {
         w.input_with(mut s, .Down { x, y }, draw, test_on)
         w.input_with(mut s, .Up { x, y }, draw, test_on)

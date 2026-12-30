@@ -29,6 +29,8 @@ pub struct Issues {
     /// The issue being read, or 0.
     pub open: u64 = 0
     pub thread: Thread = Thread { n: 0 }
+    /// The post that `e` edits: 0 is the description, 1 the first comment.
+    pub post: u64 = 0
     /// Goes up when `thread` may have changed.
     pub thread_rev: u64 = 0
     pub lines: Vec<Line> = []
@@ -157,6 +159,7 @@ pub fn Issues.set_thread(mut x: Issues, move t: Thread) {
     let was = if same { x.page.offset() } else { 0 }
     x.thread = move t
     x.thread_rev += 1
+    x.post = if same { std.num.min<u64>(x.post, x.thread.comments.len()) } else { 0 }
     let lines: Vec<Line> = []
     let width = std.num.min<f32>(x.width - 24.0, 780.0)
     for i in 0..x.thread.comments.len() + 1 {
@@ -175,6 +178,26 @@ pub fn Issues.set_thread(mut x: Issues, move t: Thread) {
     x.page = list_of([l.h for l in lines], x.height - 58.0)
     x.lines = move lines
     let _ = x.page.scroll_to(was)
+}
+
+/// Where post `at` starts on the page, or past the end after the last one.
+fn Issues.post_top(x: Issues, at: u64) -> i64 {
+    for l in 0..x.lines.len() { if x.lines[l].post == at + 1 { return x.page.rows.top(l) } }
+    std.i64.MAX
+}
+
+/// `J` and `K`: goes to the next or previous post.
+fn Issues.move_post(mut x: Issues, down: bool) {
+    if down && x.post < x.thread.comments.len() { x.post += 1 } else if !down && x.post > 0 { x.post -= 1 }
+    let top = x.post_top(x.post)
+    let _ = x.page.scroll_to(top)
+}
+
+/// After scrolling: moves to a post on screen when the chosen one no longer is.
+fn Issues.post_in_sight(mut x: Issues) {
+    let top = x.page.offset()
+    while x.post > 0 && x.post_top(x.post) >= top + x.page.view { x.post -= 1 }
+    while x.post_top(x.post + 1) <= top { x.post += 1 }
 }
 
 /// The room for the list or the issue, which decides where lines break.
@@ -255,7 +278,7 @@ fn State.move_issue(mut s: State, down: bool, by: u64) {
 }
 
 pub fn State.wheel(mut s: State, dy: f32) {
-    let _ = if s.diff.on { let _ = s.diff.list.scroll_by(dy); s.diff.keep_in_sight(); return } else if s.iss.open > 0 { s.iss.page.scroll_by(dy) } else { s.iss.list.scroll_by(dy) }
+    let _ = if s.diff.on { let _ = s.diff.list.scroll_by(dy); s.diff.keep_in_sight(); return } else if s.iss.open > 0 { let _ = s.iss.page.scroll_by(dy); s.iss.post_in_sight(); return } else { s.iss.list.scroll_by(dy) }
 }
 
 fn State.press_issue(mut s: State, ch: u32, prefix: u32) -> Do {
@@ -266,10 +289,12 @@ fn State.press_issue(mut s: State, ch: u32, prefix: u32) -> Do {
         return .Nothing
     }
     if ch == 'G' || (ch == 'g' && prefix == 'g') {
-        if reading { s.wheel(if ch == 'G' { 1.0e7 } else { -1.0e7 }) } else { s.move_issue(ch == 'G', s.iss.rows.len()) }
+        if reading { s.wheel(if ch == 'G' { 1.0e7 } else { -1.0e7 }); s.iss.post = if ch == 'G' { s.iss.thread.comments.len() } else { 0 } } else { s.move_issue(ch == 'G', s.iss.rows.len()) }
         return .Nothing
     }
     if ch == 'g' { s.prefix = ch; return .Nothing }
+    if (ch == 'J' || ch == 'K') && reading { s.iss.move_post(ch == 'J'); return .Nothing }
+    if ch == 'e' && reading { return s.edit_post(s.iss.post) }
     if ch == '}' || ch == '{' { s.filter = ""; s.move_project(ch == '}'); return .Nothing }
     if ch == '/' { s.iss.open = 0; s.mode = .Filter; return .Nothing }
     if ch >= '1' && ch <= '4' { s.iss.open = 0; s.iss.view = (ch - '1').to_u64(); s.iss.refilter(0); return .Nothing }
@@ -314,6 +339,29 @@ fn State.press_issue(mut s: State, ch: u32, prefix: u32) -> Do {
         })
     }
     .Nothing
+}
+
+/// The dialog to change post `at` of what is being read.
+pub fn State.edit_post(mut s: State, at: u64) -> Do {
+    let .Some(i) = s.iss.current() else { return .Nothing }
+    let t = s.iss.thread.clone()
+    if at > t.comments.len() { return .Nothing }
+    s.iss.post = at
+    // Saving an old text would undo what changed on GitHub since.
+    if t.n != i.n || s.iss.reading || s.iss.want_thread { s.note = "Still fetching #${i.n}, try again in a moment"; return .Nothing }
+    let job = s.iss.job("edit")
+    if s.iss.busy == "edit" || s.iss.queue.any({ j => j[0] == job }) { s.note = "Still saving an edit"; return .Nothing }
+    let c = if at > 0 { t.comments[at - 1].clone() } else { Comment { author: i.author.clone(), body: t.body.clone() } }
+    let allowed = if at > 0 { !c.id.is_empty() } else { t.editable }
+    if !allowed { s.note = "GitHub does not let you edit this"; return .Nothing }
+    let kind = if at == 0 { "" } else if c.topic > 0 { "PullRequestReviewComment" } else if !c.what.is_empty() { "PullRequestReview" } else { "IssueComment" }
+    let (_, owner, name) = parts(s.iss.repo)
+    let whose = if c.author == s.iss.index.me { "your" } else { "${c.author}'s" }
+    .AskPr(PrAsk {
+        job: [move job, s.iss.repo.clone(), "${i.n}", move kind, c.id.clone()], title: "", kind: "edit", text: c.body.clone()
+        head: "Edit $whose ${if at == 0 { "description" } else { "comment" }} on $owner/$name #${i.n}"
+        info: "Replaces the text on GitHub. Markdown and @mentions work."
+    })
 }
 
 fn State.escape_issue(mut s: State) -> Do {

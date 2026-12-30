@@ -7,13 +7,14 @@ const DEL_BG: u32 = 0x2d1719
 fn draw_files(s: State, mut v: ui.View<Msg>) {
     let d = s.diff
     let side = v.style(ui.Style { bg: .Some(rgb(PANEL_BG)), clip_children: true })
-    let head = v.style(ink(MUTED, 12.0, ui.FACE_MEDIUM))
-    v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: side, pad: ui.Insets.all(GAP) }) { mut v =>
+    let head = v.style(ink(MUTED, 12.0, ui.FACE_MONO))
+    let number = v.style(ink(BODY, 12.0, ui.FACE_MONO))
+    v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: side, pad: side_pad() }) { mut v =>
         let back = v.style(ui.Style { radius: 7.0, hover_bg: .Some(rgb(RAISED_BG)) })
         v.row("back", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style: back, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             v.on_click(.Leave)
             icon(mut v, "chevron.left", MUTED)
-            v.text("n", "#${d.n}", head)
+            v.text("n", "#${d.n}", number)
             v.space()
             let n = if d.tree { d.all.len() } else { d.data.files.len() }
             if n > 0 { v.text("count", if n == 1 { "1 file" } else if d.tree && d.cut { "first $n files" } else { "$n files" }, head) }
@@ -55,7 +56,7 @@ fn draw_commit(title: str, i: u64, on: bool, mut v: ui.View<Msg>) {
 /// Changed files or all of them.
 fn draw_switch(tree: bool, mut v: ui.View<Msg>) {
     let rail = v.style(ui.Style { radius: 8.0, bg: .Some(rgb(CENTER_BG)) })
-    v.row("switch", ui.Box { h: .Fixed(TABS_H), style: rail, pad: ui.Insets.all(3.0) }) { mut v =>
+    v.row("switch", ui.Box { h: .Fixed(TABS_H), gap: 3.0, style: rail, pad: ui.Insets.all(3.0) }) { mut v =>
         for i in 0..2 {
             let on = tree == (i == 1)
             let bg: u32 = if on { 0x33333d } else { CENTER_BG }
@@ -78,7 +79,7 @@ fn draw_entry(d: Changes, i: u64, mut v: ui.View<Msg>) {
     let k = d.marks.get(e.path) ?? 0
     let fresh = k > 0 && d.data.files[k - 1].status == "added"
     let c = if fresh { GREEN } else if k > 0 { AMBER } else if on { 0xffffff } else if e.dir { BODY } else { MUTED }
-    let name = v.style(ink(c, 13.0, ui.FACE_REGULAR))
+    let name = v.style(ink(c, 12.0, ui.FACE_MONO))
     let parts = e.path.split("/")
     let base = parts[parts.len() - if e.dir { 2 } else { 1 }].clone()
     let inset = 6.0 + std.num.min<f32>(e.depth.to_f32(), 16.0) * 8.0
@@ -86,7 +87,7 @@ fn draw_entry(d: Changes, i: u64, mut v: ui.View<Msg>) {
         v.on_click(.File { at: i })
         v.spacer("in", .Fixed(inset), .Fixed(1.0))
         if e.dir { v.system_symbol("arrow", if e.open { "chevron.down" } else { "chevron.right" }, 12.0, 9.0, ui.FACE_MEDIUM, .Color { color: rgb(MUTED) }) } else { v.spacer("arrow", .Fixed(12.0), .Fixed(1.0)) }
-        v.text("name", fit(base, FILES_W - 2.0 * GAP - inset - 44.0, S_BODY), name)
+        v.text("name", fit(base, FILES_W - 2.0 * GAP - inset - 44.0, S_CODE), name)
         if e.dir && d.marks.contains(e.path) {
             let dot = v.style(ui.Style { bg: .Some(rgb(AMBER)), corners: .Capsule })
             v.rect("dot", ui.Box { w: .Fixed(5.0), h: .Fixed(5.0), style: dot })
@@ -101,24 +102,24 @@ fn draw_file(f: FileDiff, i: u64, on: bool, waiting: u64, mut v: ui.View<Msg>) {
         hover_bg: .Some(rgb(if on { 0x33333d } else { RAISED_BG }))
     })
     let gone = f.status == "removed"
-    let name = v.style(ink(if on { 0xffffff } else if gone { MUTED } else { BODY }, 13.0, ui.FACE_REGULAR))
-    let small = v.style(ink(MUTED, 11.0, ui.FACE_REGULAR))
-    let plus = v.style(ink(GREEN, 11.0, ui.FACE_REGULAR))
-    let minus = v.style(ink(RED, 11.0, ui.FACE_REGULAR))
+    let name = v.style(ink(if on { 0xffffff } else if gone { MUTED } else { BODY }, 12.0, ui.FACE_MONO))
+    let small = v.style(ink(if on { SOFT } else { MUTED }, 11.0, ui.FACE_REGULAR))
+    let plus = v.style(ink(GREEN, 11.0, ui.FACE_MONO))
+    let minus = v.style(ink(RED, 11.0, ui.FACE_MONO))
     let parts = f.path.split("/")
     let base = parts[parts.len() - 1].clone()
     let dir = f.path[0..f.path.len() - base.len()].clone()
     let what = if gone { "deleted" } else if f.status == "added" { "new" } else if f.status == "renamed" { "renamed" } else { "" }
     let counts = "${if f.added > 0 { "+${f.added} " } else { "" }}${if f.deleted > 0 { "−${f.deleted} " } else { "" }}"
-    let room = FILES_W - 2.0 * GAP - 16.0 - 12.0 - text_w(counts, S_BODY) * 0.9 - if waiting > 0 { 34.0 } else { 0.0 }
+    let room = FILES_W - 2.0 * GAP - 16.0 - 12.0 - counts.char_count().to_f32() * 6.8 - if waiting > 0 { 34.0 } else { 0.0 }
     v.row_at("file", i, ui.Box { h: .Fixed(FILE_H), gap: 6.0, align: .Center, style: box, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
         v.on_click(.File { at: i })
         v.col("text", ui.Box { gap: 2.0 }) { mut v =>
-            v.text("name", fit(base, room, S_BODY), name)
+            v.text("name", fit(base, room, S_CODE), name)
             v.text("dir", if what.is_empty() { fit_dir(dir, room) } else { "$what  ${fit_dir(dir, room - text_w(what, S_BODY) * 0.85 - 8.0)}" }, small)
         }
         if waiting > 0 {
-            let loud = v.style(ink(VIOLET, 11.0, ui.FACE_MEDIUM))
+            let loud = v.style(ink(VIOLET, 11.0, ui.FACE_MONO))
             v.system_symbol("bubble", "bubble.left.fill", 12.0, 10.0, ui.FACE_REGULAR, .Color { color: rgb(VIOLET) })
             v.text_box("waiting", "$waiting", .Hug, .Hug, loud)
         }
@@ -142,13 +143,14 @@ fn fit_end(s: str, max: u64) -> str {
 fn draw_diff(s: State, mut v: ui.View<Msg>) {
     let d = s.diff
     let muted = v.style(ink(MUTED, 12.0, ui.FACE_REGULAR))
+    let mono = v.style(ink(MUTED, 12.0, ui.FACE_MONO))
     if d.shown.path.is_empty() {
         v.text("empty", if d.busy() { "Fetching changes…" } else if d.failed.len() > 0 { "Could not be fetched. R tries again" } else if d.tree { "Pick a file on the left" } else { "No changes to show" }, muted)
         return
     }
     let f = d.shown
-    let path = v.style(ink(TEXT, 13.0, ui.FACE_SEMIBOLD))
-    let room = ((s.w - FILES_W - 140.0) / 7.6).to_u64()
+    let path = v.style(ink(TEXT, 13.0, ui.FACE_MONO))
+    let room = ((s.w - FILES_W - 140.0) / 8.1).to_u64()
     v.row("head", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
         v.text_box("path", if f.old.is_empty() { fit_end(f.path, room) } else { "${fit_end(f.old, room / 2)} → ${fit_end(f.path, room / 2)}" }, .Hug, .Hug, path)
         v.space()
@@ -157,7 +159,7 @@ fn draw_diff(s: State, mut v: ui.View<Msg>) {
             v.text_box("unsent", "${s.review.size()} to submit", .Hug, .Hug, unsent)
             v.on_click(.Act { ch: 'r' })
         }
-        if !d.tree { v.text_box("place", "${d.file + 1} of ${d.data.files.len()}", .Hug, .Hug, muted) }
+        if !d.tree { v.text_box("place", "${d.file + 1}/${d.data.files.len()}", .Hug, .Hug, mono) }
     }
     // A file without text can still have comments, which then stand below this.
     if d.lines.is_empty() {
@@ -215,22 +217,24 @@ fn padded(n: u64, digits: u64) -> str {
     "$out$t"
 }
 
-/// One line of a comment: a panel that starts where the code does, with a bar along its side.
+/// One line of a discussion: a part of its card, which starts where the code does.
 fn draw_note(s: State, r: u64, l: Line, mut v: ui.View<Msg>) {
     let d = s.diff
-    let panel = v.style(ui.Style { bg: .Some(rgb(PANEL_BG)), clip_children: true })
+    let at = d.rows[r].note - 1
+    let ends = l.post == 0 && l.h == CARD_END
+    let starts = at == 0 || d.notes[at - 1].post == 0 && d.notes[at - 1].h == CARD_END
+    let top: f32 = if starts { 8.0 } else { 0.0 }
+    let foot: f32 = if ends { CARD_FOOT } else { 0.0 }
+    let panel = v.style(ui.Style { bg: .Some(rgb(0x202026)), clip_children: true, radii: .Some(ui.CornerRadii { tl: top, tr: top, br: foot, bl: foot }) })
     // A line of text belongs to the nearest heading above it.
-    let k = d.rows[r].note - 1
+    let k = at
     while k > 0 && d.notes[k].post == 0 { k -= 1 }
     let c = if d.notes[k].post > 0 { d.talk[d.notes[k].post - 1].clone() } else { Comment { author: "", body: "" } }
-    let side = v.style(ui.Style { bg: .Some(rgb(if c.draft > 0 { AMBER } else if c.resolved && !d.open.contains(c.topic) { 0x4b4b55 } else { VIOLET })) })
-    // The last line of a discussion is the space below it.
-    if l.post == 0 && l.h == 10.0 { v.row_at("row", r, ui.Box { h: .Fixed(l.h) }) { mut v => v.space() }; return }
-    v.row_at("row", r, ui.Box { h: .Fixed(l.h) }) { mut v =>
+    let pad = ui.Insets { left: 0.0, top: if starts { CARD_TOP } else { 0.0 }, right: 0.0, bottom: if ends { CARD_END - CARD_FOOT } else { 0.0 } }
+    v.row_at("row", r, ui.Box { h: .Fixed(l.h), pad }) { mut v =>
         v.spacer("gutter", .Fixed(d.gutter(s.code_w)), .Fixed(1.0))
-        v.rect("bar", ui.Box { w: .Fixed(2.0), h: .Fill, style: side })
         v.row("panel", ui.Box { h: .Fill, max_w: 720.0, style: panel }) { mut v =>
-            if l.post == 0 { draw_text_line(l, 0, mut v) } else { draw_note_head(s, c, mut v) }
+            if ends { v.space() } else if l.post == 0 { draw_text_line(l, 0, mut v) } else { draw_note_head(s, c, mut v) }
         }
     }
 }
@@ -243,8 +247,13 @@ fn draw_note_head(s: State, c: Comment, mut v: ui.View<Msg>) {
         if c.resolved { v.on_click(.Unfold { topic: c.topic }) }
         avatar(s, c.author, 20.0, mut v)
         v.text_box("name", c.author, .Hug, .Hug, name)
-        let state = "${if c.outdated { "  ·  outdated" } else { "" }}${if c.resolved { "  ·  resolved" } else { "" }}"
-        v.text_box("when", "${if c.draft > 0 { "not submitted  ·  click to change" } else { ago(s.now, c.created) }}$state", .Hug, .Hug, small)
+        if c.draft > 0 {
+            let waits = v.style(ink(AMBER, 12.0, ui.FACE_MEDIUM))
+            v.text_box("draft", "Not submitted", .Hug, .Hug, waits)
+            v.text_box("change", "Click to change", .Hug, .Hug, small)
+        } else { v.text_box("when", ago(s.now, c.created), .Hug, .Hug, small) }
+        if c.outdated { v.text_box("outdated", "Outdated", .Hug, .Hug, small) }
+        if c.resolved { v.text_box("resolved", "Resolved", .Hug, .Hug, small) }
         if c.resolved && !s.diff.open.contains(c.topic) {
             v.text("start", clip(c.body.replace("\n", " ").replace("\r", ""), 50), small)
             icon(mut v, "chevron.down", MUTED)

@@ -145,7 +145,7 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
     v.col("settings", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.all(20.0) }) { mut v =>
         v.text("title", if s.welcome { "Welcome to Bunkai" } else { "Settings" }, title)
         v.col("lines", ui.Box { w: .Fixed(520.0), h: .Hug }) { mut v =>
-            let (from, to) = window_of(lines.len(), at, s.h - 190.0, SET_H)
+            let (from, to) = window_of(lines.len(), at, s.h - 150.0, SET_H)
             for n in from..to {
                 let (heading, i) = lines[n]
                 if !heading { draw_setting(s, rows[i], i, mut v); continue }

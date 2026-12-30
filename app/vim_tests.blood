@@ -174,7 +174,7 @@ test "the mouse sets the cursor, selects while held, and ⌘ asks for the defini
     let shell = ui.FakeShell {}
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
     let x = FILES_W + GAP + s.diff.gutter(s.code_w) + 4.5 * s.code_w
-    let y = TITLE_H + 1.0 + GAP + 30.0 + GAP + HUNK_H + CODE_H * 0.5
+    let y = GAP + 30.0 + GAP + HUNK_H + CODE_H * 0.5
     w.input_with(mut s, .Down { x, y }, draw, test_on)
     assert at(s) == "1:4" && s.diff.drag
     w.input_with(mut s, .Move { x: x + 3.0 * s.code_w, y: y + CODE_H }, draw, test_on)

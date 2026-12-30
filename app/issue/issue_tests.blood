@@ -165,7 +165,7 @@ test "the wheel scrolls issues, a click opens one, and both tabs draw" {
     let w = ui.Scene.open<Msg>(512, 1160.0, 700.0)
     let shell = ui.FakeShell {}
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let top = TITLE_H + 1.0 + GAP + SEARCH_H + GAP
+    let top = GAP + SEARCH_H + GAP
     w.input_with(mut s, .Wheel { x: SIDE_W + 300.0, y: top + 60.0, dy: 480.0 }, draw, test_on)
     assert s.iss.list.shown().anchor > 5
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
@@ -221,4 +221,15 @@ test "cmd+L finds a project by name, and cmd+shift+J/K walk the views in both ta
     assert s.iss.view == 1 && s.iss.open == 0
     for _ in 0..5 { s.browse(true) }
     assert s.iss.view == 3
+}
+
+test "labels take at most 40% of a row, and the title keeps the rest" {
+    let s = State {}
+    s.iss.width = 650.0
+    let i = Issue { n: 1, title: "", labels: [Label { name: "enhancement", color: "a2eeef" }, Label { name: "keyboard", color: "1d76db" }, Label { name: "good first issue", color: "7057ff" }] }
+    assert tags_shown(s, i) == 2
+    s.iss.width = 1200.0
+    assert tags_shown(s, i) == 3
+    s.iss.width = 100.0
+    assert tags_shown(s, i) == 0
 }

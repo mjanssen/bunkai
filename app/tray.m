@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <objc/runtime.h>
 #include <fcntl.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -44,6 +45,39 @@ static void post(NSString *kind, NSData *body) {
 @end
 static BunkaiTray *tray;
 
+// macOS moves the window for any click in its top 32 points, but the search box and more are there.
+// The window's content now keeps its clicks, and this view moves the window where nothing else is:
+// beside the window's buttons, and in the gap along the top (`SIDE_W`, `TITLE_H` and `GAP` in view.blood).
+@interface BunkaiGrip : NSView
+@end
+@implementation BunkaiGrip
+- (NSView *)hitTest:(NSPoint)at {
+    NSPoint p = [self convertPoint:at fromView:self.superview];
+    CGFloat down = self.bounds.size.height - p.y;
+    return NSPointInRect(p, self.bounds) && (down < 10 || p.x < 210) ? self : nil;
+}
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+- (void)mouseDown:(NSEvent *)e {
+    if (e.clickCount < 2) { [self.window performWindowDragWithEvent:e]; return; }
+    // As set under System Settings > Desktop & Dock.
+    NSString *what = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+    if ([what isEqual:@"Minimize"]) [self.window performMiniaturize:nil];
+    else if (![what isEqual:@"None"]) [self.window performZoom:nil];
+}
+@end
+
+static BOOL keeps_clicks(id me, SEL c) { (void)me; (void)c; return NO; }
+
+static void add_grip(NSWindow *w) {
+    NSView *all = w.contentView;
+    class_replaceMethod(all.class, @selector(mouseDownCanMoveWindow), (IMP)keeps_clicks, "c@:");
+    NSRect r = all.bounds;
+    BunkaiGrip *g = [[BunkaiGrip alloc] initWithFrame:NSMakeRect(0, all.isFlipped ? 0 : r.size.height - 36, r.size.width, 36)];
+    g.autoresizingMask = NSViewWidthSizable | (all.isFlipped ? NSViewMaxYMargin : NSViewMinYMargin);
+    [all addSubview:g];
+}
+
 static OSStatus on_hotkey(EventHandlerCallRef c, EventRef e, void *u) {
     (void)c; (void)u;
     EventHotKeyID hk;
@@ -62,6 +96,7 @@ int32_t bunkai_start(void) {
         fcntl(wake[i], F_SETFL, O_NONBLOCK);
     }
     inbox = [NSMutableArray array];
+    for (NSWindow *w in NSApp.windows) if (w.canBecomeKeyWindow) add_grip(w);
     tray = [BunkaiTray new];
     item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     item.button.image = [NSImage imageWithSystemSymbolName:@"arrow.triangle.branch" accessibilityDescription:@"Bunkai"];
@@ -71,6 +106,9 @@ int32_t bunkai_start(void) {
                owner:tray userInfo:nil]];
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:tray andSelector:@selector(reopen:reply:)
                                                    forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
+    // With `ui`'s own event loop no window has the keyboard after a dialog closes, until a click.
+    [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidEndSheetNotification object:nil queue:nil
+                                                usingBlock:^(NSNotification *n) { [(NSWindow *)n.object makeKeyWindow]; }];
     EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };
     InstallApplicationEventHandler(on_hotkey, 1, &spec, NULL, NULL);
     EventHotKeyRef ref;
@@ -196,7 +234,7 @@ void bunkai_ask_pr(const uint8_t *text, size_t len) {
     // What was typed comes back after a cancel or a failed push.
     if (!drafts) drafts = [NSMutableDictionary dictionary];
     NSArray<NSString *> *draft = drafts[job] ?: @[f[2], f[3]];
-    BOOL note = [f[4] isEqual:@"note"], own = [f[4] isEqual:@"own"], review = own || [f[4] isEqual:@"review"];
+    BOOL note = [f[4] isEqual:@"note"], own = [f[4] isEqual:@"own"], review = own || [f[4] isEqual:@"review"], edit = [f[4] isEqual:@"edit"];
 
     NSTextField *title = [NSTextField textFieldWithString:draft[0]];
     title.frame = NSMakeRect(0, 158, 420, 24);
@@ -255,7 +293,7 @@ void bunkai_ask_pr(const uint8_t *text, size_t len) {
     a.informativeText = f[1];
     a.accessoryView = form;
     // Not plain Return: that belongs to the description, and a PR is visible to others at once.
-    NSButton *ok = [a addButtonWithTitle:review ? @"Submit review  ⌘⏎" : note ? @"Add to review  ⌘⏎" : comment ? @"Comment  ⌘⏎" : @"Create PR  ⌘⏎"];
+    NSButton *ok = [a addButtonWithTitle:review ? @"Submit review  ⌘⏎" : note ? @"Add to review  ⌘⏎" : edit ? @"Save  ⌘⏎" : comment ? @"Comment  ⌘⏎" : @"Create PR  ⌘⏎"];
     ok.keyEquivalent = @"\r";
     ok.keyEquivalentModifierMask = NSEventModifierFlagCommand;
     [a addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
@@ -268,12 +306,13 @@ void bunkai_ask_pr(const uint8_t *text, size_t len) {
         name = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         // An emptied title goes back to the suggested one.
         if (!name.length) name = f[2];
-        drafts[job] = @[name, body.string.copy];
+        // Text left as it was is no draft; kept, it would hide what changes on GitHub later.
+        drafts[job] = [name isEqual:f[2]] && [body.string isEqual:f[3]] ? nil : @[name, body.string.copy];
         BOOL later = note && r == NSAlertFirstButtonReturn;
         if (r != NSAlertFirstButtonReturn && !(note && r == NSAlertThirdButtonReturn)) return;
         NSString *typed = [body.string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        // Emptying a comment of the review takes it out; approving needs no words.
-        if (comment && !typed.length && !review && !(later && f[3].length)) return;
+        // Emptying a comment of the review takes it out; approving needs no words, nor does a description.
+        if (comment && !typed.length && !review && !edit && !(later && f[3].length)) return;
         NSString *to = later ? [@"pr-draft" stringByAppendingString:[job substringFromIndex:@"pr-note".length]] : job;
         NSString *run = [review ? @[job, @[@"COMMENT", @"APPROVE", @"REQUEST_CHANGES"][verdict.selectedSegment], body.string] : comment ? @[to, body.string] : @[job, name, body.string] componentsJoinedByString:@"\0"];
         post(@"run\n", [run dataUsingEncoding:NSUTF8StringEncoding]);
@@ -463,6 +502,13 @@ void bunkai_copy(const uint8_t *text, size_t len) {
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:[[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding]
                                       forType:NSPasteboardTypeString];
+}
+
+// `ui` keeps showing what the mouse was over until it moves again, also when the keyboard took over.
+// This is what it does when the mouse leaves.
+void bunkai_unhover(void) {
+    NSEvent *e = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
+    [front_window().firstResponder mouseExited:e];
 }
 
 // Hiding the app, not just its window, gives the keyboard back to whatever was in front before.

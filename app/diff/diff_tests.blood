@@ -101,7 +101,7 @@ test "the diff draws, scrolls and switches file by click; ctrl+d moves issues, n
     assert s.diff.list.offset() > at
     s.diff.resize(900.0, 700.0, 7.2)
     assert s.diff.list.shown().anchor > 20
-    let y = TITLE_H + 1.0 + GAP + 32.0 + 12.0 + TABS_H + 8.0 + FILE_H * 1.5
+    let y = TITLE_H + 32.0 + 12.0 + TABS_H + 8.0 + FILE_H * 1.5
     w.input_with(mut s, .Down { x: 60.0, y }, draw, test_on)
     w.input_with(mut s, .Up { x: 60.0, y }, draw, test_on)
     assert s.diff.file == 1
@@ -134,7 +134,7 @@ priv fn said(topic: u64, line: u64, body: str) -> Comment { Comment { author: "b
 priv fn shape(s: State) -> str {
     let out = ""
     for r in s.diff.rows {
-        if r.note == 0 { out.push("${r.line} ") } else if s.diff.notes[r.note - 1].post > 0 { out.push("h") } else if s.diff.notes[r.note - 1].h != 10.0 { out.push("t") } else { out.push(". ") }
+        if r.note == 0 { out.push("${r.line} ") } else if s.diff.notes[r.note - 1].post > 0 { out.push("h") } else if s.diff.notes[r.note - 1].h != CARD_END { out.push("t") } else { out.push(". ") }
     }
     out.trim()
 }
@@ -307,7 +307,7 @@ test "the back button leaves the changes at once, whatever is searched or select
     let w = ui.Scene.open<Msg>(1024, 1160.0, 700.0)
     let shell = ui.FakeShell {}
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let (x, y) = (GAP + 16.0, TITLE_H + 1.0 + GAP + 16.0)
+    let (x, y) = (GAP + 16.0, TITLE_H + 16.0)
     w.input_with(mut s, .Down { x, y }, draw, test_on)
     w.input_with(mut s, .Up { x, y }, draw, test_on)
     assert !s.diff.on && s.mode is .Normal && s.iss.open == if reader { n } else { 0 }

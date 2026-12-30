@@ -67,43 +67,60 @@ fn draw_issue_row(s: State, r: u64, mut v: ui.View<Msg>) {
         hover_bg: .Some(rgb(if on { 0x33333d } else { 0x1d1d22 }))
     })
     let title = v.style(ink(if on { 0xffffff } else { BODY }, 13.0, ui.FACE_REGULAR))
-    let small = v.style(ink(MUTED, 11.0, ui.FACE_REGULAR))
-    // Labels take at most the right 40%; the title gets the rest.
-    let room = s.iss.width * 0.4
-    let tags: Vec<Label> = []
+    let small = v.style(ink(if on { SOFT } else { MUTED }, 12.0, ui.FACE_REGULAR))
+    let mono = v.style(ink(if on { SOFT } else { MUTED }, 12.0, ui.FACE_MONO))
+    let shown = tags_shown(s, i)
     let used: f32 = 0.0
-    for l in i.labels {
-        let w = text_w(l.name, S_BODY) * 0.85 + 22.0
-        if used + w > room { break }
-        used += w
-        tags.push(l.clone())
-    }
-    let count = if i.comments > 0 { 44.0 } else { 0.0 } + if i.pull.checks.is_empty() { 0.0 } else { 26.0 }
-    let review = v.style(ink(review_rgb(i.pull), 11.0, ui.FACE_MEDIUM))
-    v.row_at("issue", r, ui.Box { h: .Fixed(ISSUE_H), gap: 10.0, align: .Center, style: box, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+    for k in 0..shown { used += tag_w(i.labels[k]) }
+    let checks = if i.pull.checks.is_empty() { 0.0 } else { 32.0 }
+    let review = v.style(ink(review_rgb(i.pull), 12.0, ui.FACE_MEDIUM))
+    v.row_at("issue", r, ui.Box { h: .Fixed(ISSUE_H), gap: 14.0, align: .Center, style: box, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
         v.on_click(.Read { n: i.n })
-        avatar(s, i.author, 26.0, mut v)
         v.col("text", ui.Box { gap: 3.0 }) { mut v =>
-            v.text("title", fit(i.title, s.iss.width - 70.0 - used - count, S_BODY), title)
-            v.row("under", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-                v.text_box("by", "#${i.n}  ${i.author}  ·  ${ago(s.now, i.updated)}${if s.iss.pulls && i.state_word() != "Open" { "  ·  ${i.state_word()}" } else { "" }}", .Hug, .Hug, small)
+            v.text("title", fit(i.title, s.iss.width - 34.0 - 52.0 - used - checks, S_BODY), title)
+            v.row("under", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                v.text_box("n", "#${i.n}", .Hug, .Hug, mono)
+                v.row("by", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    avatar(s, i.author, 16.0, mut v)
+                    v.text_box("name", i.author, .Hug, .Hug, small)
+                }
+                v.text_box("when", ago(s.now, i.updated), .Hug, .Hug, small)
+                if s.iss.pulls && i.state_word() != "Open" { v.text_box("state", i.state_word(), .Hug, .Hug, small) }
                 if i.pull.review != "" && i.pull.review != "REVIEW_REQUIRED" && !i.closed { v.text_box("review", i.pull.review_word(), .Hug, .Hug, review) }
             }
         }
-        for k in 0..tags.len() { tag(tags[k], k, mut v) }
-        if i.comments > 0 {
-            v.system_symbol("bubble", "bubble.left", 14.0, 11.0, ui.FACE_REGULAR, .Color { color: rgb(MUTED) })
-            v.text("comments", "${i.comments}", small)
+        for k in 0..shown { tag(i.labels[k], k, on, mut v) }
+        // Always as wide, so that the labels line up.
+        v.row("talk", ui.Box { w: .Fixed(38.0), h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+            if i.comments > 0 {
+                v.system_symbol("bubble", "bubble.left", 14.0, 11.0, ui.FACE_REGULAR, .Color { color: rgb(if on { SOFT } else { MUTED }) })
+                v.text_box("comments", "${i.comments}", .Hug, .Hug, mono)
+            }
         }
         if !i.pull.checks.is_empty() { let (symbol, c) = checks_look(i.pull); icon(mut v, symbol, c) }
     }
 }
 
-fn tag(l: Label, k: u64, mut v: ui.View<Msg>) {
-    let c = label_rgb(l.color)
-    let box = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c).with_alpha(0.16)) })
-    let text = v.style(ink(c, 11.0, ui.FACE_MEDIUM))
-    v.row_at("tag", k, ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: box, pad: ui.Insets.xy(7.0, 0.0) }) { mut v => v.text("name", l.name, text) }
+/// With the gap beside it.
+fn tag_w(l: Label) -> f32 { text_w(l.name, S_BODY) * 0.95 + 27.0 }
+
+/// How many labels a row has room for: they take at most the right 40%, the title gets the rest.
+fn tags_shown(s: State, i: Issue) -> u64 {
+    let used: f32 = 0.0
+    for k in 0..i.labels.len() {
+        used += tag_w(i.labels[k])
+        if used > s.iss.width * 0.4 { return k }
+    }
+    i.labels.len()
+}
+
+fn tag(l: Label, k: u64, on: bool, mut v: ui.View<Msg>) {
+    let dot = v.style(ui.Style { bg: .Some(rgb(label_rgb(l.color))), corners: .Capsule })
+    let text = v.style(ink(if on { BODY } else { SOFT }, 12.0, ui.FACE_REGULAR))
+    v.row_at("tag", k, ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: dot })
+        v.text_box("name", l.name, .Hug, .Hug, text)
+    }
 }
 
 fn draw_thread(s: State, mut v: ui.View<Msg>) {
@@ -113,7 +130,7 @@ fn draw_thread(s: State, mut v: ui.View<Msg>) {
     v.col("top", ui.Box { h: .Fixed(58.0), gap: 5.0, style: top, pad: ui.Insets { left: 12.0, top: 4.0, right: 12.0, bottom: 0.0 } }) { mut v =>
         if s.iss.current() is .Some(i) {
             v.text("title", fit(i.title, s.iss.width - 40.0, S_HEAD), title)
-            v.text("by", "#${i.n}  ${std.text.ascii_lower_str(i.state_word())}  ·  ${if s.iss.pulls { "${clip(i.pull.head, 40)} → ${clip(i.pull.base, 20)}  ·  " } else { "" }}${i.comments} ${if i.comments == 1 { "comment" } else { "comments" }}  ·  updated ${ago(s.now, i.updated)}", small)
+            v.text("by", "#${i.n}  ${std.text.ascii_lower_str(i.state_word())}   ${if s.iss.pulls { "${clip(i.pull.head, 40)} → ${clip(i.pull.base, 20)}   " } else { "" }}${i.comments} ${if i.comments == 1 { "comment" } else { "comments" }}   updated ${ago(s.now, i.updated)}", small)
         }
     }
     let at = s.iss.page.shown()
@@ -170,50 +187,60 @@ fn draw_post_head(s: State, post: u64, mut v: ui.View<Msg>) {
     let who = ""
     let when: u64 = 0
     let what = "commented"
+    let mine = post == 1 && s.iss.thread.editable
     if post == 1 { if s.iss.current() is .Some(i) { who = i.author.clone(); when = i.created }
     } else if post - 2 < s.iss.thread.comments.len() { 
         let c = s.iss.thread.comments[post - 2]
         who = c.author.clone()
         when = c.created
+        mine = !c.id.is_empty()
         if !c.what.is_empty() { what = clip(c.what, 60) }
     }
     let name = v.style(ink(TEXT, 13.0, ui.FACE_SEMIBOLD))
     let small = v.style(ink(MUTED, 12.0, ui.FACE_REGULAR))
+    let box = v.style(ui.Style { radius: 7.0, bg: if s.iss.post + 1 == post { .Some(rgb(RAISED_BG)) } else { .None } })
+    let pill = v.style(ui.Style { radius: 5.0, hover_bg: .Some(rgb(HOVER_BG)), pad: ui.Insets.xy(7.0, 3.0), ..ink(MUTED, 12.0, ui.FACE_MEDIUM) })
     v.col_at("post", post, ui.Box { h: .Fixed(POST_H), pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
         line(mut v, "l")
-        v.row("who", ui.Box { h: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        v.row("who", ui.Box { h: .Fill, gap: 8.0, align: .Center, style: box, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             avatar(s, who, 24.0, mut v)
             v.text_box("name", who, .Hug, .Hug, name)
             v.text("when", "${if post == 1 { "opened this" } else { what }} ${ago(s.now, when)}", small)
+            if mine {
+                v.space()
+                v.text_box("edit", "Edit", .Hug, .Hug, pill)
+                v.on_click(.EditPost { at: post - 1 })
+            }
         }
     }
 }
 
 fn draw_issue_side(s: State, mut v: ui.View<Msg>) {
     let side = v.style(ui.Style { bg: .Some(rgb(PANEL_BG)), clip_children: true })
-    v.col("detail", ui.Box { w: .Fixed(DETAIL_W), h: .Fill, gap: 12.0, style: side, pad: ui.Insets.all(16.0) }) { mut v =>
+    v.col("detail", ui.Box { w: .Fixed(DETAIL_W), h: .Fill, gap: 20.0, style: side, pad: ui.Insets.xy(6.0, 16.0) }) { mut v =>
         let .Some(i) = s.iss.current() else { return }
-        if s.mode is .Choose { people } { draw_picker(s, people, mut v); return }
+        if s.mode is .Choose { people } {
+            v.col("choose", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => draw_picker(s, people, mut v) }
+            return
+        }
         let facts = v.style(ui.Style { clip_children: true })
-        v.col("facts", ui.Box { gap: 16.0, max_h: std.num.max<f32>(s.h - TITLE_H - FOOT_H - if s.iss.pulls { 406.0 } else { 334.0 }, 60.0), style: facts }) { mut v =>
-            pane_head(mut v, i.title, i.state_word(), state_rgb(i), "#${i.n}  ·  ${i.author}  ·  ${ago(s.now, i.created)}")
+        v.col("facts", ui.Box { gap: 16.0, max_h: facts_h(s, if s.iss.pulls { 9 } else { 7 }), style: facts, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            pane_head(mut v, i.title, i.state_word(), state_rgb(i), ago(s.now, i.created))
             v.col("props", ui.Box { gap: 8.0 }) { mut v =>
                 if s.iss.pulls { draw_pull_facts(s, i, mut v) }
                 if !i.people.is_empty() { prop(mut v, "people", "Assigned", fit(names(i.people), 185.0, S_BODY), BODY) }
-                if !i.labels.is_empty() { draw_labels(i.labels, mut v) }
+                // The row beside it has them already, unless they did not fit.
+                if s.iss.open > 0 && !i.labels.is_empty() || tags_shown(s, i) < i.labels.len() { draw_labels(i.labels, mut v) }
             }
         }
-        line(mut v, "l")
-        let head = v.style(ink(MUTED, 12.0, ui.FACE_MEDIUM))
-        v.col("actions", ui.Box { gap: 4.0 }) { mut v =>
+        v.col("actions", ui.Box {}) { mut v =>
             if s.mode is .Confirm { .. } {
-                v.text("head", "Continue?", head)
+                action_head(mut v, "Continue?")
                 action(mut v, "y", "checkmark", "Yes", "y", .Key { ch: 'y' })
                 action(mut v, "n", "xmark", "Cancel", "n", .Key { ch: 'n' })
                 return
             }
-            v.text("head", "Actions", head)
-            if s.iss.open > 0 { action(mut v, "back", "chevron.left", "Back to the list", "h", .Act { ch: 'h' }) } else { action(mut v, "read", "text.alignleft", "Read", "⏎", .Act { ch: 'o' }) }
+            if s.iss.open > 0 { action(mut v, "back", "chevron.left", "Back to the list", "h", .Act { ch: 'h' }) } else { main_action(mut v, "read", "text.alignleft", "Read", .Act { ch: 'o' }) }
             if s.iss.pulls { action(mut v, "diff", "plus.forwardslash.minus", "View changes", "d", .Act { ch: 'd' }) }
             if s.iss.pulls { action(mut v, "review", "checkmark.seal", "Review", "r", .Act { ch: 'r' }) }
             action(mut v, "comment", "bubble.left", "Comment", "c", .Act { ch: 'c' })
@@ -240,11 +267,8 @@ fn draw_pull_facts(s: State, i: Issue, mut v: ui.View<Msg>) {
     if !p.asked.is_empty() && p.review != "CHANGES_REQUESTED" { prop(mut v, "review", "Reviewers", fit(names(p.asked), 185.0, S_BODY), BODY)
     } else if !p.review.is_empty() { prop(mut v, "review", "Review", if p.review == "REVIEW_REQUIRED" { "Required" } else { p.review_word() }, if p.review == "REVIEW_REQUIRED" { BODY } else { review_rgb(p) }) }
     if s.review.n == i.n && s.review.repo == s.iss.repo && !s.review.notes.is_empty() { prop(mut v, "unsent", "Yours", "${s.review.size()} to submit", AMBER) }
-    // The full list only comes with an opened pull request, and is newer than the overall state.
-    if s.iss.thread.n != i.n || !s.iss.thread.loaded {
-        if !p.checks.is_empty() { prop(mut v, "checks", "Checks", p.checks_word(), if p.checks_word() == "Failing" { RED } else { BODY }) }
-        return
-    }
+    // The rest only comes with an opened pull request; until then the row's symbol tells about the checks.
+    if s.iss.thread.n != i.n || !s.iss.thread.loaded { return }
     let d = s.iss.thread.detail
     let failed: u64 = 0
     let waiting: u64 = 0
@@ -308,18 +332,17 @@ fn draw_labels(all: Vec<Label>, mut v: ui.View<Msg>) {
 fn draw_picker(s: State, people: bool, mut v: ui.View<Msg>) {
     let title = v.style(ink(TEXT, 14.0, ui.FACE_SEMIBOLD))
     let muted = v.style(ink(MUTED, 12.0, ui.FACE_REGULAR))
-    let typed = v.style(ink(TEXT, 13.0, ui.FACE_REGULAR))
     let find = v.style(ui.Style { radius: 7.0, bg: .Some(rgb(CENTER_BG)), clip_children: true })
     v.text("title", if people { "Assignees" } else { "Labels" }, title)
     v.row("find", ui.Box { h: .Fixed(32.0), align: .Center, style: find, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-        v.field("input", if people { "Find a person" } else { "Find a label" }, s.iss.want, ui.FieldSpec { h: .Fixed(26.0), style: typed }) { move text => Msg.Input { text: move text } }
+        draw_input(mut v, if people { "Find a person…" } else { "Find a label…" }, s.iss.want, ink(TEXT, 13.0, ui.FACE_REGULAR))
     }
     let offers = s.iss.offers(people)
     if offers.is_empty() {
         let none = if people { s.iss.choices.people.is_empty() } else { s.iss.choices.labels.is_empty() }
         v.text("none", if !none { "Nothing matches" } else if s.iss.want_choices || !s.iss.busy.is_empty() { "Still fetching these…" } else { "Nothing to choose from; you may not have the rights here" }, muted)
     }
-    let (from, to) = window_of(offers.len(), s.iss.at, s.h - TITLE_H - FOOT_H - 170.0, 30.0)
+    let (from, to) = window_of(offers.len(), s.iss.at, s.h - FOOT_H - GAP - 170.0, 30.0)
     v.col("offers", ui.Box { h: .Fill }) { mut v =>
         for k in from..to {
             let (name, color, has) = offers[k]

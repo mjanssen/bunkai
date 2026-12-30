@@ -15,6 +15,7 @@ extern service Native {
     fn next(mut buf: [u8]) -> u64 = "bunkai_next"
     fn copy(text: [u8]) = "bunkai_copy"
     fn hide() = "bunkai_hide"
+    fn unhover() = "bunkai_unhover"
     fn front() = "bunkai_front"
     fn terminals() = "bunkai_terminals"
     fn pick(kind: [u8]) = "bunkai_pick"
@@ -120,6 +121,8 @@ fn add_root(mut s: State, path: str) needs { std.sys.Fs, std.sys.Env, Native } {
 }
 
 fn on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Native } {
+    // Clicks send some of these too; the highlight is back as soon as the mouse moves.
+    if m is .Key { .. } | .Act { .. } | .Tab { .. } | .Half { .. } | .View { .. } | .Next { .. } | .Enter | .Escape { Native.unhover() }
     let todo: Do = match m {
         .Key { ch } => s.press(ch)
         .Half { down } => { s.half(down); .Nothing }
@@ -136,6 +139,7 @@ fn on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std
         .Next { down } => { s.next_choice(down); .Nothing }
         .Toggle { name } => { s.toggle(name); .Nothing }
         .Draft { at } => s.edit_note(at)
+        .EditPost { at } => s.edit_post(at)
         .Made => { s.open_made(); .Nothing }
         .Unfold { topic } => { s.diff.unfold(topic); .Nothing }
         .Point { x, y, go, drag } => { s.point(x, y, go, drag); .Nothing }
@@ -306,6 +310,7 @@ fn take_web(mut s: State, r: WebReport) needs { std.sys.Fs, std.sys.Env, Native 
     if r.job == "thread" { s.iss.reading = false } else { s.iss.busy = "" }
     if !r.note.is_empty() { s.note = r.note.clone() }
     if r.job == "comment" && !r.failed { Native.forget("${s.iss.job("comment")}\0${r.repo}\0${r.n}") }
+    if r.job == "edit" && !r.failed { Native.forget(r.key) }
     if r.job == "note" && !r.failed {
         Native.forget(r.key)
         s.diff.marked = false

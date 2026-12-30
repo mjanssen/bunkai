@@ -35,7 +35,7 @@ keys g g g t; sleep 1; keys j   # the second issue
 shot issues
 keys g t; sleep 1
 shot pull-requests
-keys d; sleep 1; keys J; sleep 1 # the second file of the first pull request
+keys d; sleep 1; keys J J; sleep 1 # the third file of the first pull request
 keys ] c ] c ] c ] c            # its fourth change, with the discussion
 shot changes
 
