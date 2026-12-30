@@ -30,6 +30,8 @@ cat > "$app/Info.plist" <<P
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
+# Lets the app see that main on GitHub has something newer, see app/update.blood.
+echo "${BUNKAI_SOURCE:-$(git rev-parse HEAD 2>/dev/null) $(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)}" > "$app/Resources/source"
 codesign --force --sign - Bunkai.app
 echo "Built $PWD/Bunkai.app"
 
@@ -39,8 +41,10 @@ for copy in "$dest" "$PWD/Bunkai.app"; do
   bin="$copy/Contents/MacOS/Bunkai"
   # Git jobs are the same program with arguments: let a rebase or removal finish first.
   while pgrep -f "^$bin [a-z]" >/dev/null; do echo "Waiting for a git job..."; sleep 1; done
-  if pkill -fx "$bin"; then
-    while pgrep -fx "$bin" >/dev/null; do sleep 0.2; done
+  # An update runs this script from the app itself, which only `-a` finds then. The loop above
+  # does not wait for that update because it lacks `-a`.
+  if pkill -afx "$bin"; then
+    while pgrep -afx "$bin" >/dev/null; do sleep 0.2; done
   fi
 done
 # Overwriting a signed program in place can make macOS kill the new one, so replace it whole.

@@ -3,6 +3,7 @@
 // message and announced on a pipe, which the app loop watches.
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #include <fcntl.h>
@@ -21,7 +22,9 @@ static void post(NSString *kind, NSData *body) {
     (void)write(wake[1], "x", 1);
 }
 
-@interface BunkaiTray : NSObject <NSTextViewDelegate>
+static void renew_menu(void);
+
+@interface BunkaiTray : NSObject <NSTextViewDelegate, NSMenuDelegate>
 @end
 @implementation BunkaiTray
 - (void)mouseEntered:(NSEvent *)e { (void)e; [item.button performClick:nil]; }
@@ -40,6 +43,7 @@ static void post(NSString *kind, NSData *body) {
     [v.window.sheetParent endSheet:v.window returnCode:send ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn];
     return YES;
 }
+- (void)menuWillOpen:(NSMenu *)m { (void)m; renew_menu(); }
 - (void)settings:(id)s { (void)s; post(@"settings\n", NSData.data); }
 - (void)quit:(id)s { (void)s; post(@"quit\n", NSData.data); }
 @end
@@ -78,6 +82,54 @@ static void add_grip(NSWindow *w) {
     [all addSubview:g];
 }
 
+// The spinner in the bottom bar, which macOS turns without any work for the app. `ui.kit.spinner` draws
+// the whole window again on every refresh of the screen, which takes 14% CPU.
+@interface BunkaiSpinner : NSView
+@end
+@implementation BunkaiSpinner
+- (NSView *)hitTest:(NSPoint)at { (void)at; return nil; }
+@end
+static BunkaiSpinner *spinner;
+static CAShapeLayer *arc;
+
+// In the empty spot that `draw_footer` in view.blood leaves for it.
+static void add_spinner(NSWindow *w) {
+    NSView *all = w.contentView;
+    NSRect r = all.bounds;
+    CGFloat size = 14, right = 24, up = 22;
+    spinner = [[BunkaiSpinner alloc] initWithFrame:NSMakeRect(r.size.width - right - size, all.isFlipped ? r.size.height - up - size : up, size, size)];
+    spinner.autoresizingMask = NSViewMinXMargin | (all.isFlipped ? NSViewMinYMargin : NSViewMaxYMargin);
+    spinner.wantsLayer = YES;
+    spinner.hidden = YES;
+    arc = [CAShapeLayer layer];
+    arc.frame = spinner.bounds;
+    CGMutablePathRef p = CGPathCreateMutable();
+    CGPathAddArc(p, NULL, size / 2, size / 2, (size - 1.75) / 2, 0, 1.5 * M_PI, false);
+    arc.path = p;
+    CGPathRelease(p);
+    arc.fillColor = nil;
+    arc.strokeColor = [NSColor colorWithSRGBRed:0xa7 / 255.0 green:0x8b / 255.0 blue:0xfa / 255.0 alpha:1].CGColor; // VIOLET
+    arc.lineWidth = 1.75;
+    arc.lineCap = kCALineCapRound;
+    arc.contentsScale = w.backingScaleFactor;
+    [spinner.layer addSublayer:arc];
+    [all addSubview:spinner];
+}
+
+void bunkai_spin(int32_t on) {
+    spinner.hidden = !on;
+    [arc removeAllAnimations];
+    if (!on) return;
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    a.toValue = @(-2 * M_PI);
+    a.duration = 1.1;
+    a.repeatCount = HUGE_VALF;
+    a.removedOnCompletion = NO; // Or it stands still after the window was hidden.
+    // Smooth, without the extra work for macOS of 120 on a ProMotion screen.
+    a.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
+    [arc addAnimation:a forKey:@"spin"];
+}
+
 static OSStatus on_hotkey(EventHandlerCallRef c, EventRef e, void *u) {
     (void)c; (void)u;
     EventHotKeyID hk;
@@ -96,7 +148,7 @@ int32_t bunkai_start(void) {
         fcntl(wake[i], F_SETFL, O_NONBLOCK);
     }
     inbox = [NSMutableArray array];
-    for (NSWindow *w in NSApp.windows) if (w.canBecomeKeyWindow) add_grip(w);
+    for (NSWindow *w in NSApp.windows) if (w.canBecomeKeyWindow) { add_grip(w); add_spinner(w); }
     tray = [BunkaiTray new];
     item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     item.button.image = [NSImage imageWithSystemSymbolName:@"arrow.triangle.branch" accessibilityDescription:@"Bunkai"];
@@ -125,10 +177,19 @@ static NSMenuItem *entry(NSString *title, SEL action, NSString *path) {
     return i;
 }
 
+static NSTimeInterval menu_time;
+
 // One line per entry: `P<TAB>project`, then its worktrees as `T<TAB>path<TAB>label`.
 void bunkai_menu(const uint8_t *text, size_t len) {
+    static NSString *shown;
+    menu_time = NSProcessInfo.processInfo.systemUptime;
     NSString *s = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
-    NSMenu *menu = [NSMenu new], *sub = nil;
+    // Filling it again closes a submenu that someone is in.
+    if ([s isEqual:shown]) return;
+    shown = s;
+    NSMenu *menu = item.menu ?: [NSMenu new], *sub = nil;
+    menu.delegate = tray;
+    [menu removeAllItems];
     for (NSString *line in [s componentsSeparatedByString:@"\n"]) {
         NSArray<NSString *> *f = [line componentsSeparatedByString:@"\t"];
         if (f.count == 2) {
@@ -146,15 +207,10 @@ void bunkai_menu(const uint8_t *text, size_t len) {
     item.menu = menu;
 }
 
-// Runs this same program with NUL-separated arguments. The first is not an argument but the kind of
-// message its stdout comes back as.
-void bunkai_job(const uint8_t *text, size_t len) {
-    NSString *s = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
+// Runs this same program with these arguments and hands over its stdout, on another thread.
+static void run_self(NSArray<NSString *> *args, void (^done)(NSData *)) {
     NSTask *t = [NSTask new];
     t.executableURL = NSBundle.mainBundle.executableURL;
-    NSMutableArray<NSString *> *args = [[s componentsSeparatedByString:@"\0"] mutableCopy];
-    NSString *kind = [args[0] stringByAppendingString:@"\n"];
-    [args removeObjectAtIndex:0];
     t.arguments = args;
     NSMutableDictionary *env = [NSProcessInfo.processInfo.environment mutableCopy];
     // Apps started from Finder get a bare PATH, which hides git hooks' and credential helpers' tools.
@@ -165,11 +221,31 @@ void bunkai_job(const uint8_t *text, size_t len) {
     NSPipe *out = [NSPipe pipe];
     t.standardOutput = out;
     t.standardInput = NSFileHandle.fileHandleWithNullDevice;
-    if (![t launchAndReturnError:nil]) { post(kind, NSData.data); return; }
+    if (![t launchAndReturnError:nil]) { done(NSData.data); return; }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSData *d = [out.fileHandleForReading readDataToEndOfFile];
         [t waitUntilExit];
-        post(kind, d);
+        done(d);
+    });
+}
+
+// Takes NUL-separated arguments. The first is not an argument but the kind of message the answer
+// comes back as.
+void bunkai_job(const uint8_t *text, size_t len) {
+    NSString *s = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
+    NSArray<NSString *> *args = [s componentsSeparatedByString:@"\0"];
+    NSString *kind = [args[0] stringByAppendingString:@"\n"];
+    run_self([args subarrayWithRange:NSMakeRange(1, args.count - 1)], ^(NSData *d) { post(kind, d); });
+}
+
+// Nothing scans while the window is hidden, so the menu does when it opens. Not through the app loop,
+// which waits for as long as the menu is open.
+static void renew_menu(void) {
+    // The mouse opens it too, just by passing over the icon.
+    if (NSProcessInfo.processInfo.systemUptime - menu_time < 60) return;
+    menu_time = NSProcessInfo.processInfo.systemUptime;
+    run_self(@[@"menu"], ^(NSData *d) {
+        if (d.length) dispatch_async(dispatch_get_main_queue(), ^{ bunkai_menu(d.bytes, d.length); });
     });
 }
 
@@ -514,7 +590,7 @@ void bunkai_unhover(void) {
 // Hiding the app, not just its window, gives the keyboard back to whatever was in front before.
 void bunkai_hide(void) {
     // Frames still on their way to the screen get stuck once it hides, and the next one then waits a
-    // second for them, and the hotkey with it. The spinner has some on their way during every scan.
+    // second for them, and the hotkey with it.
     // shortcut: a fixed wait for about three frames at 60 Hz, wait for the frames once `ui` can tell.
     usleep(50000);
     [NSApp hide:nil];

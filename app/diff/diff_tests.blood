@@ -312,3 +312,12 @@ test "the back button leaves the changes at once, whatever is searched or select
     w.input_with(mut s, .Up { x, y }, draw, test_on)
     assert !s.diff.on && s.mode is .Normal && s.iss.open == if reader { n } else { 0 }
 }
+
+test "closing the changes lets go of the code, and late colors do not reach the next file" {
+    let s = State { issues: true, diff: Changes { on: true, n: 4, gen: 7 } }
+    s.diff.take(Diff { files: [FileDiff { path: "a.rs", patch: "@@ -1 +1 @@\n-old\n+new" }] })
+    let gen = s.diff.gen
+    assert !s.diff.lines.is_empty()
+    s.close_diff()
+    assert !s.diff.on && s.diff.lines.is_empty() && s.diff.data.files.is_empty() && s.diff.gen > gen
+}

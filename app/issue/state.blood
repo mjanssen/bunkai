@@ -236,11 +236,7 @@ pub fn ago(now: u64, then: u64) -> str {
 pub fn State.tab(s: State) -> u64 { if !s.issues { 0 } else if s.iss.pulls { 2 } else { 1 } }
 
 /// Exchanges the issues with the pull requests; whichever is in `iss` is what shows.
-pub fn State.swap(mut s: State) {
-    let was = s.iss.clone()
-    s.iss = s.parked.clone()
-    s.parked = move was
-}
+pub fn State.swap(mut s: State) { std.mem.swap(mut s.iss, mut s.parked) }
 
 /// Lines up a job for GitHub with the others of its kind.
 pub fn State.send(mut s: State, move job: Vec<str>) {

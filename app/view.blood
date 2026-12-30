@@ -105,6 +105,7 @@ fn declare_keys(s: State, mut v: ui.View<Msg>) {
     }
     v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .Find)
     v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
+    if s.update { v.key(.Char { ch: 'u' }, ui.Mods { cmd: true }, .Update) }
     // Hosts differ in how they report a shifted letter.
     let views: [(u32, bool); 4] = [('j', true), ('J', true), ('k', false), ('K', false)]
     for (ch, down) in views { v.key(.Char { ch }, ui.Mods { cmd: true, shift: true }, .View { down }) }
@@ -501,9 +502,9 @@ fn draw_footer(s: State, mut v: ui.View<Msg>) {
     let muted = v.style(ink(MUTED, 12.0, ui.FACE_MONO))
     let loud = v.style(ink(TEXT, 12.0, ui.FACE_MONO))
     let under = v.style(ui.Style { bg: .Some(rgb(CENTER_BG)) })
-    // Characters that fit, 7.3 pt each, with the loader's share taken off while it shows.
+    // Characters that fit, 7.3 pt each, less the share of the loader or the update on the right.
     let busy = busy_text(s)
-    let loader = if busy.is_empty() { 0.0 } else { 30.0 + 7.3 * (busy.len() + 1).to_f32() }
+    let loader = if busy.is_empty() { if s.update { 110.0 } else { 0.0 } } else { 30.0 + 7.3 * (busy.len() + 1).to_f32() }
     let room = std.num.max<f32>((s.w - (if s.diff.on { FILES_W } else { SIDE_W }) - 2.0 * GAP - 28.0 - loader) / 7.3, 12.0).to_u64()
     v.col("under", ui.Box { h: .Fixed(FOOT_H + GAP), style: under, pad: ui.Insets { left: GAP, top: 0.0, right: GAP, bottom: GAP } }) { mut v =>
         v.row("foot", ui.Box { h: .Fill, gap: 8.0, align: .Center, style: bar, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
@@ -535,8 +536,17 @@ fn draw_footer(s: State, mut v: ui.View<Msg>) {
             }
             if !busy.is_empty() {
                 v.space()
-                ui.kit.spinner(mut v, "spinner", 14.0, rgb(VIOLET))
-                v.text("busy", "$busy…", loud)
+                v.text_box("busy", "$busy…", .Hug, .Hug, loud)
+                // `tray.m` puts its spinner here.
+                v.spacer("spinner", .Fixed(14.0), .Fixed(14.0))
+            } else if s.update {
+                v.space()
+                v.row("update", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    v.on_click(.Update)
+                    icon(mut v, "arrow.down.to.line", VIOLET)
+                    v.text_box("label", "Update", .Hug, .Hug, loud)
+                    v.text_box("key", "⌘U", .Hug, .Hug, muted)
+                }
             }
         }
     }

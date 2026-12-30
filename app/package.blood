@@ -4,7 +4,7 @@ Package {
     entry: "bunkai.main"
     ffi: .Some { value: Ffi {
         symbols: ["bunkai_*"]
-        macos: Link { c_sources: ["tray.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit", "Carbon", "UniformTypeIdentifiers"] }
+        macos: Link { c_sources: ["tray.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit", "Carbon", "QuartzCore", "UniformTypeIdentifiers"] }
     } }
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }]
 }

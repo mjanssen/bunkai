@@ -80,6 +80,8 @@ pub enum Msg {
     Input { text: str }
     Native
     Refresh
+    /// Installs the new version of Bunkai.
+    Update
     Close
     Resized { info: ui.WindowInfo }
 }
@@ -131,10 +133,16 @@ pub struct State {
     pub roots: Vec<str> = []
     pub set_at: u64 = 0
     pub welcome: bool = false
+    /// A refresh was due while the window was hidden; it happens once the window shows.
+    pub due: bool = false
     /// The folders changed while a job ran; look again once it is done.
     pub want_scan: bool = false
     pub note: str = ""
     pub busy: str = ""
+    /// Whether `tray.m` shows its spinner.
+    pub spinning: bool = false
+    /// Whether there is a new version of Bunkai.
+    pub update: bool = false
     pub visible: bool = true
     pub focused: bool = false
     pub w: f32 = 1160.0
@@ -151,6 +159,7 @@ pub fn busy_label(job: str) -> str {
     } else if job == "fetch" { "Fetching"
     } else if job == "add" || job == "checkout" { "Adding worktree"
     } else if job == "remove" { "Removing"
+    } else if job == "update" { "Installing update"
     } else if job == "issues" { "Syncing"
     } else if job == "choices" { "Fetching labels"
     } else if job == "comment" { "Posting comment"

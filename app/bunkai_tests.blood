@@ -473,3 +473,31 @@ test "real git: a force-push replaces a rebased branch but never someone else's 
         assert sh(dir, "git -C o.git log -1 --format=%s feat/x")? == "theirs"
     }
 }
+
+test "real git: an update is something on GitHub's main that the build does not have" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bunkai")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = sh(tmp.path(), "pwd -P")?
+        let _ = sh(dir, "git init -qb main hub; cd hub; echo 1 >f; git add .; git commit -qm one; git clone -q . '../my clone'; cd '../my clone'; git checkout -qb work; echo 2 >f; git commit -qam two")?
+        let built = "${sh("$dir/my clone", "git rev-parse HEAD")?} $dir/my clone/.git"
+        // Main is part of the build, and later has the same as a squashed commit.
+        assert !has_update(built)
+        let _ = sh("$dir/hub", "echo 2 >f; git commit -qam squashed")?
+        assert !has_update(built)
+        let state = "git rev-parse HEAD origin/main; git status --porcelain"
+        let before = sh("$dir/my clone", state)?
+        let _ = sh("$dir/hub", "printf '#!/bin/sh\\necho \"$$BUNKAI_SOURCE\" >\"$$(dirname \"$$0\")/../said\"\\n' >make-app.sh; chmod +x make-app.sh; git add .; git commit -qm three")?
+        assert has_update(built)
+        // Offline, it still knows. Installing hands on where the new build came from.
+        let _ = sh(dir, "mv hub away")?
+        assert has_update(built)
+        assert install_update(built, "$dir/update") == "Installed the update"
+        let said = sh(dir, "cat said")?
+        assert said == "${sh("$dir/away", "git rev-parse HEAD")?} $dir/my clone/.git" && !has_update(said)
+        assert sh("$dir/my clone", state)? == before
+        // A download has no clone.
+        assert !has_update("") && !has_update(" ") && !has_update("abc /nowhere/.git")
+        assert install_update("abc /nowhere/.git", "$dir/update").starts_with("Update failed: ")
+    }
+}

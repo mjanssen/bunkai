@@ -37,6 +37,8 @@ Then run this in a clone of this repository:
 
 This builds Bunkai, puts it in `/Applications` and starts it. The first time, it asks which terminal you use and where your projects are. It looks in `~/code` unless you choose other folders. You can change both later with `⌘,`.
 
+When `main` on GitHub has something newer, an arrow appears at the bottom right. Click it, or press `⌘U`, to install the update. This needs the clone you installed from, so keep it.
+
 Bunkai builds with exactly Blood 0.0.25. If you have a newer version, it may refuse to build Bunkai. Tell it to use 0.0.25 instead:
 
 ```sh
@@ -61,6 +63,7 @@ Bunkai works with the mouse, but it is made for the keyboard. Actions show their
 | `J` / `K` | Next / previous comment, while reading an issue or pull request |
 | `e` | Edit the description or the comment you are at |
 | `d` | View a pull request's changes |
+| `⌘U` | Install the update, when there is one |
 | `q` | Hide Bunkai |
 
 ## Working on it

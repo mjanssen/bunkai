@@ -452,6 +452,7 @@ pub fn work(args: Vec<str>) -> Report needs { std.sys.Process, std.sys.Clock, st
     } else if a[0] == "remove" {
         remove(args)
     } else if a[0] == "push" { force_push(a[1], a[2])
+    } else if a[0] == "update" { install_update(a[1], cache_dir("update"))
     } else if a[0] == "pr" && a.len() == 7 { create_pr("gh", a)
     } else if a[0] == "fetch" {
         match run_git(a[1], ["fetch", "--all", "--prune"]) { .Ok(_) => "Fetched", .Err(e) => e.clone() }

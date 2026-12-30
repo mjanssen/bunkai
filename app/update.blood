@@ -1,0 +1,42 @@
+/// Updates of Bunkai itself. `make-app.sh` leaves a `source` file in the app: the commit it was built
+/// from, a space, and the git directory of that clone. Main on GitHub is compared with that commit.
+namespace bunkai
+
+/// Main as last fetched for this, apart from `origin/main` so that a check never moves that one.
+const UPDATE_REF: str = "refs/bunkai/main"
+
+/// The commit and the git directory, both empty when the app was not built in a clone.
+fn parse_source(text: str) -> (str, str) {
+    let s = text.trim()
+    let cut = s.find(" ") ?? 0
+    if cut == 0 { ("", "") } else { (s[0..cut].clone(), s[cut + 1..s.len()].clone()) }
+}
+
+/// Whether main on GitHub has something that this build does not.
+pub fn has_update(source: str) -> bool needs { std.sys.Process } {
+    let (commit, repo) = parse_source(source)
+    if repo.is_empty() { return false }
+    // Without a connection, what was fetched before still counts.
+    let _ = run_git(repo, ["fetch", "-q", "--no-write-fetch-head", "--refmap=", "origin", "+refs/heads/main:$UPDATE_REF"])
+    if run_git(repo, ["rev-parse", "-q", "--verify", UPDATE_REF.clone()]) is .Err(_) { return false }
+    if run_git(repo, ["merge-base", "--is-ancestor", UPDATE_REF.clone(), commit.clone()]) is .Ok(_) { return false }
+    // A squash merge of what this was built from is a new commit with nothing new in it.
+    run_git(repo, ["diff", "--quiet", commit, UPDATE_REF.clone()]) is .Err(_)
+}
+
+/// Builds main in `dir`, away from the user's own files, and installs it. That stops the running
+/// app, so only a failure gets to answer.
+fn install_update(source: str, dir: str) -> str needs { std.sys.Process } {
+    let (_, repo) = parse_source(source)
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-ec", r#"
+        commit=$(git -C "$1" rev-parse --verify "$2")
+        rm -rf "$3"
+        mkdir -p "$3"
+        git -C "$1" archive "$commit" | tar -xf - -C "$3"
+        BUNKAI_SOURCE="$commit $1" "$3/make-app.sh" install
+        rm -rf "$3"
+    "#, "sh", move repo, UPDATE_REF.clone(), dir.clone()]
+    let outs = std.sys.run_batch([c], 1) catch { std.sys.IoError { .. } => return "Update failed: could not start sh" }
+    if ok(outs[0]) { "Installed the update" } else { "Update failed: ${outs[0].stderr.trim()}" }
+}

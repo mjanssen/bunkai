@@ -719,9 +719,9 @@ pub fn State.open_diff(mut s: State, n: u64) {
 
 pub fn State.close_diff(mut s: State) {
     if !s.diff.on { return }
-    s.diff.on = false
-    s.diff.gen += 1
     if !s.diff.reader { s.iss.open = 0 }
+    // Lets go of all the code. `gen` goes on, so that colors still on their way are not taken for the next file.
+    s.diff = Changes { gen: s.diff.gen + 1 }
 }
 
 /// The back button: unlike Escape it does not first undo a search or a selection.

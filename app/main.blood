@@ -17,6 +17,7 @@ extern service Native {
     fn hide() = "bunkai_hide"
     fn unhover() = "bunkai_unhover"
     fn front() = "bunkai_front"
+    fn spin(on: i32) = "bunkai_spin"
     fn terminals() = "bunkai_terminals"
     fn pick(kind: [u8]) = "bunkai_pick"
 }
@@ -26,7 +27,10 @@ pub fn main() -> u8 {
         let args = std.os.args()
         // Jobs run in a child of this same program; Finder may add arguments that start with `-`.
         if !args.is_empty() && !args[0].starts_with("-") {
-            let answer = if is_web(args[0]) && args.len() > 1 {
+            if args[0] == "update" { args.push(built_from()) }
+            let answer = if args[0] == "update-check" { if has_update(built_from()) { "1" } else { "0" }
+            } else if args[0] == "menu" { (State { trees: work(["scan"]).trees }).menu()
+            } else if is_web(args[0]) && args.len() > 1 {
                 std.json.encode(web("gh", cache_dir(args[1]), args, (std.time.wall_ns() / 1_000_000_000).to_u64()))
             } else { std.json.encode(work(args)) }
             try { std.sys.Stdio.write_out(answer)? } catch { std.sys.IoError { .. } => return 1 }
@@ -35,6 +39,18 @@ pub fn main() -> u8 {
         run_app()
     }
 }
+
+/// The path of a file that comes with the app, or empty.
+fn resource(name: str) -> str needs { Native } {
+    let path: Vec<u8> = Vec.filled(1024, 0)
+    let n = Native.resource(std.bytes.of_str(name), mut path)
+    std.text.from_utf8(path[0..n].to_vec()) catch { std.Malformed { .. } => "" }
+}
+
+/// What `make-app.sh` wrote about this build, see `update.blood`.
+fn built_from() -> str needs { std.sys.Fs, Native } { std.sys.Fs.read_text(resource("source")) ?? "" }
+
+fn check_update() needs { Native } { Native.job("update\0update-check") }
 
 fn run_app() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost, Native } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
@@ -68,9 +84,8 @@ fn run_app() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clo
             Native.menu(s.menu())
             start_job(mut s, ["scan"])
             if load_config().terminal.is_empty() { settings(mut s) }
-            let font: Vec<u8> = Vec.filled(1024, 0)
-            let n = Native.resource(std.bytes.of_str("GeistMono-Regular.ttf"), mut font)
-            let path = std.text.from_utf8(font[0..n].to_vec()) catch { std.Malformed { .. } => "" }
+            check_update()
+            let path = resource("GeistMono-Regular.ttf")
             let _ = r.with_window(ui.app.MAIN) { mut w => if !path.is_empty() && w.font(ui.FACE_USER, path, 0) {
                 // Joined letters would show `->` and `??` as something the code does not say.
                 let _ = w.font_features(ui.FACE_USER, "-liga,-calt,-dlig,-clig")
@@ -79,6 +94,8 @@ fn run_app() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clo
             } }
             r.wake_now()
         }
+        let busy = !busy_text(s).is_empty()
+        if busy != s.spinning { s.spinning = busy; Native.spin(if busy { 1 } else { 0 }) }
         if load_faces(mut r, mut s) { r.invalidate_all(); r.wake_now() }
     }
     0
@@ -90,9 +107,17 @@ fn start_job(mut s: State, job: Vec<str>) needs { Native } {
     Native.job("job\0${std.text.join(job, "\0")}")
 }
 
+/// Looks for news on GitHub, of Bunkai itself too.
+fn refresh(mut s: State) needs { Native } {
+    s.due = false
+    s.iss.want_sync = true
+    if !s.update { check_update() }
+}
+
 fn show(mut s: State) needs { Native } {
     if s.visible { Native.front() }
     s.visible = true
+    if s.due { refresh(mut s) }
     if s.busy.is_empty() { start_job(mut s, ["scan"]) }
 }
 
@@ -159,7 +184,11 @@ fn on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std
         .Project { path } => { s.go_project(path); .Nothing }
         .Act { ch } => s.act(ch)
         .Input { text } => { s.input(text); .Nothing }
-        .Refresh => { s.iss.want_sync = true; if s.busy.is_empty() { .Job(["scan"]) } else { .Nothing } }
+        .Update => if s.update { s.note = ""; .Job(["update"]) } else { .Nothing }
+        .Refresh => {
+            // Nobody sees it while hidden, and a scan alone takes seconds of CPU.
+            if !s.visible { s.due = true; .Nothing } else { refresh(mut s); if s.busy.is_empty() { .Job(["scan"]) } else { .Nothing } }
+        }
         .Close => .Hide
         .Resized { info } => { s.w = info.w; s.h = info.h; s.focused = info.focused; .Nothing }
         .Native => { native(mut s, mut cmds); .Nothing }
@@ -215,8 +244,8 @@ fn drive_issues(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, Na
         }
     }
     if !s.issues { s.opening = 0 }
+    if s.diff.on && (s.diff.n != s.iss.open || s.diff.repo != s.iss.repo) { s.close_diff() }
     if s.diff.on {
-        if s.diff.n != s.iss.open || s.diff.repo != s.iss.repo { s.close_diff() }
         let dir = s.iss.dir(s.diff.repo)
         // What one brings can need the next: a tree has the file to show.
         for _ in 0..3 {
@@ -397,6 +426,7 @@ fn native(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Env,
             show(mut s)
         }
         if kind == "run" { run(mut s, body.split("\0")) }
+        if kind == "update" { s.update = body == "1" }
         if kind == "web" { web_done(mut s, body) }
         if kind == "paint" { s.diff.painted(body) }
         if kind == "face" { let _ = s.asked.remove(body) }
