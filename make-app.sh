@@ -30,6 +30,7 @@ cat > "$app/Info.plist" <<P
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
+echo "$version" > "$app/Resources/version"
 # Lets the app see that main on GitHub has something newer, see app/update.blood.
 echo "${BUNKAI_SOURCE:-$(git rev-parse HEAD 2>/dev/null) $(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)}" > "$app/Resources/source"
 codesign --force --sign - Bunkai.app

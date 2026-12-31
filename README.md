@@ -35,7 +35,7 @@ Then run this in a clone of this repository:
 ./make-app.sh install
 ```
 
-This builds Bunkai, puts it in `/Applications` and starts it. The first time, it asks which terminal you use and where your projects are. It looks in `~/code` unless you choose other folders. You can change both later with `⌘,`.
+This builds Bunkai, puts it in `/Applications` and starts it. The first time, it asks which terminal you use and where your projects are. It looks in `~/code` unless you choose other folders. You can change both later with `⌘,`, where you also see which version is installed.
 
 When `main` on GitHub has something newer, an arrow appears at the bottom right. Click it, or press `⌘U`, to install the update. This needs the clone you installed from, so keep it.
 

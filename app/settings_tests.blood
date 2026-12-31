@@ -111,3 +111,8 @@ test "the tabs leave the settings, also the one that shows" {
     s.show_tab(0)
     assert s.mode is .Normal
 }
+
+test "the version names the commit it was built from, when that is known" {
+    assert version_text("0.2.0\n", "6dc5a0d98bc61aef262163b3107cd00dc471c831 /src/bunkai/.git\n") == "0.2.0 (6dc5a0d)"
+    assert version_text("0.2.0\n", " \n") == "0.2.0"
+}

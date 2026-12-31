@@ -141,6 +141,7 @@ pub struct State {
     pub busy: str = ""
     /// Whether `tray.m` shows its spinner.
     pub spinning: bool = false
+    pub version: str = ""
     /// Whether there is a new version of Bunkai.
     pub update: bool = false
     pub visible: bool = true

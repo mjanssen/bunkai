@@ -143,7 +143,10 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
         lines.push((false, i))
     }
     v.col("settings", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.all(20.0) }) { mut v =>
-        v.text("title", if s.welcome { "Welcome to Bunkai" } else { "Settings" }, title)
+        v.row("top", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .End }) { mut v =>
+            v.text("title", if s.welcome { "Welcome to Bunkai" } else { "Settings" }, title)
+            if !s.version.is_empty() { v.row("version", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 1.0 } }) { mut v => v.text("text", "Version ${s.version}", muted) } }
+        }
         v.col("lines", ui.Box { w: .Fixed(520.0), h: .Hug }) { mut v =>
             let (from, to) = window_of(lines.len(), at, s.h - 150.0, SET_H)
             for n in from..to {

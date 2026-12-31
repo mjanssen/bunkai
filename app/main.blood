@@ -83,6 +83,7 @@ fn run_app() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clo
             let _ = ui.WindowHost.set_dock_icon_visible(host, 0)
             Native.menu(s.menu())
             start_job(mut s, ["scan"])
+            s.version = version_text(std.sys.Fs.read_text(resource("version")) ?? "", built_from())
             if load_config().terminal.is_empty() { settings(mut s) }
             check_update()
             let path = resource("GeistMono-Regular.ttf")

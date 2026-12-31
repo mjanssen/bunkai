@@ -12,6 +12,11 @@ fn parse_source(text: str) -> (str, str) {
     if cut == 0 { ("", "") } else { (s[0..cut].clone(), s[cut + 1..s.len()].clone()) }
 }
 
+fn version_text(version: str, source: str) -> str {
+    let (commit, _) = parse_source(source)
+    if commit.len() < 7 { version.trim().clone() } else { "${version.trim()} (${commit[0..7]})" }
+}
+
 /// Whether main on GitHub has something that this build does not.
 pub fn has_update(source: str) -> bool needs { std.sys.Process } {
     let (commit, repo) = parse_source(source)
